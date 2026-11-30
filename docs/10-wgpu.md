@@ -42,7 +42,7 @@ cargo run --features wgpu --example wgpu-particles
 
 ```toml
 [dependencies]
-frglib = { version = "0.4", features = ["wgpu"] }
+frglib = { version = "0.6", features = ["wgpu"] }
 ```
 
 Фича включает зависимости:
@@ -54,6 +54,7 @@ frglib = { version = "0.4", features = ["wgpu"] }
 | `bytemuck` | 1 | Вершины и юниформы как POD-структуры |
 | `glam` | 0.34 | Математика 3D: `Vec3`, `Mat4` |
 | `fontdue` | 0.9 | Разбор TTF/OTF и растрирование глифов |
+| `gltf` | 1.4 | Загрузка моделей glTF 2.0 (`.gltf`/`.glb`), скины и анимации |
 
 `wgpu` и `glam` реэкспортированы через модуль, поэтому свои версии в проект
 добавлять не нужно и не стоит:

@@ -5,7 +5,7 @@
 ```toml
 [package]
 name = "frglib"
-version = "0.4.0"
+version = "0.6.0"
 edition = "2021"
 rust-version = "1.82"
 license = "MIT"
@@ -27,6 +27,7 @@ include = ["src/**", "Cargo.toml", "README.md", "LICENSE", "logo.svg"]
 | `bytemuck` | 1 | Только с фичей `wgpu`; вершины и юниформы как POD |
 | `glam` | 0.34 | Только с фичей `wgpu`; математика 3D |
 | `fontdue` | 0.9 | Только с фичей `wgpu`; разбор TTF/OTF и растрирование глифов |
+| `gltf` | 1.4 | Только с фичей `wgpu`; загрузка моделей glTF 2.0 (`.gltf`/`.glb`) |
 
 Библиотека не тянет SDL3_ttf. В SDL-слое текст по-прежнему рисует вызывающий
 код, а примеры с текстом используют dev-зависимость. Под фичей `wgpu` текст
