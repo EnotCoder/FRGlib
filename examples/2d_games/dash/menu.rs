@@ -1,13 +1,10 @@
 //! Меню перед игрой: заголовок и две кнопки.
 //!
-//! Шрифт тут -- SDL3_ttf, подключённый как dev-зависимость. В библиотеке его
-//! нет, и это осознанно: разбор шрифтов стоит двадцать шесть тысяч строк, а
-//! крейт не должен заставлять платить за него того, кому текст не нужен.
-//! Меню получает готовые картинки, и `Button` ничего о шрифтах не знает.
+//! Текст рисует сам `frglib`: [`Font`] разбирает OTF, а [`Text`] -- готовая
+//! строка с пикселями. SDL3_ttf больше не нужен, и `Button` получает
+//! [`Text`], а не картинку.
 
-use frglib::{Button, ButtonState, Color, Draw, Error, Event, Image, Object, Rect};
-use sdl3::pixels::Color as SdlColor;
-use sdl3::ttf::Font;
+use frglib::{Button, ButtonState, Color, Draw, Error, Event, Font, Object, Rect, Text};
 
 /// Что нажали.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,16 +17,16 @@ pub enum Choice {
     Exit,
 }
 
-/// Меню целиком: картинки, кнопки и заголовок.
+/// Меню целиком: кнопки, подписи и заголовок.
 pub struct Menu {
     play: Button,
     exit: Button,
-    play_label: Image,
-    exit_label: Image,
-    title: Image,
+    play_label: Text,
+    exit_label: Text,
+    title: Text,
     /// Тот же заголовок, но тёмный: рисуется со сдвигом и даёт тень.
-    title_shadow: Image,
-    hint: Image,
+    title_shadow: Text,
+    hint: Text,
     /// Размер окна, под который кнопки уже расставлены.
     ///
     /// Нужен, чтобы [`layout`](Self::layout) не пересобирал кнопки заново на
@@ -39,6 +36,12 @@ pub struct Menu {
     /// Нажатие перестало бы доходить вовсе.
     laid_out_for: (u32, u32),
 }
+
+/// Кегль подписей в кнопках.
+const LABEL_SIZE: f32 = 32.0;
+
+/// Кегль заголовка: он обязан быть крупнее панели.
+const TITLE_SIZE: f32 = 64.0;
 
 /// Цвет рамки панели: светлее и тела, и фона, поэтому окно читается как окно.
 const PANEL_EDGE: Color = Color::rgb(58, 68, 92);
@@ -76,47 +79,43 @@ fn bevel(d: &mut Draw<'_>, rect: Rect, hover: bool) -> Result<(), Error> {
     )
 }
 
-/// Рисует строку в картинку, готовую для `Button` или для вывода на экран.
-fn caption(font: &Font, text: &str, color: SdlColor) -> Result<Image, Box<dyn std::error::Error>> {
-    // Размер берётся при загрузке шрифта, поэтому в аргументах его нет.
-    // `solid`, а не `blended`: пиксель в пиксель, без сглаживания.
-    Ok(Image::from_surface(font.render(text).solid(color)?))
+/// Готовая строка для `Button` или для вывода на экран.
+///
+/// [`Text::new`] не падает: разбор шрифта случился один раз, когда загружали
+/// [`Font`], а здесь только растеризация уже разобранного файла.
+fn caption(font: &Font, text: &str, size: f32, color: Color) -> Text {
+    Text::new(font, text, size).color(color)
 }
 
 impl Menu {
     /// Собирает меню под окно `view`.
     ///
-    /// Шрифты разные не по вкусу, а по должности: подписи в кнопках должны
+    /// Кегли разные не по вкусу, а по должности: подписи в кнопках должны
     /// оставаться мелкими, а заголовок обязан быть крупнее панели, иначе меню
-    /// читается как служебное окно. Это один и тот же файл, просто два
-    /// экземпляра `Font`.
+    /// читается как служебное окно.
     ///
     /// Кнопки выровнены по центру, но лежат в координатах экрана: если окно
     /// изменят, меню поедет, и это заметно. Поэтому оно и рисуется через
     /// `screen_space`, а не вместе с миром.
-    pub fn new(
-        label_font: &Font,
-        title_font: &Font,
-        view: (u32, u32),
-    ) -> Result<Menu, Box<dyn std::error::Error>> {
+    pub fn new(font: &Font, view: (u32, u32)) -> Menu {
         let (vw, vh) = (view.0 as f32, view.1 as f32);
 
-        let white = SdlColor::RGBA(240, 243, 250, 255);
-        let dim = SdlColor::RGBA(132, 143, 168, 255);
-        let shadow = SdlColor::RGBA(8, 10, 16, 255);
+        let white = Color::rgb(240, 243, 250);
+        let dim = Color::rgb(132, 143, 168);
+        let shadow = Color::rgb(8, 10, 16);
 
         let bw = 260.0;
         let bh = 60.0;
         let x = (vw - bw) / 2.0;
         let top = vh / 2.0 - 40.0;
 
-        let play_label = caption(label_font, "Играть", white)?;
-        let exit_label = caption(label_font, "Выход", white)?;
-        let title = caption(title_font, "FGOTY DASH", white)?;
-        let title_shadow = caption(title_font, "FGOTY DASH", shadow)?;
-        let hint = caption(label_font, "пробел — прыжок", dim)?;
+        let play_label = caption(font, "Играть", LABEL_SIZE, white);
+        let exit_label = caption(font, "Выход", LABEL_SIZE, white);
+        let title = caption(font, "FGOTY DASH", TITLE_SIZE, white);
+        let title_shadow = caption(font, "FGOTY DASH", TITLE_SIZE, shadow);
+        let hint = caption(font, "пробел — прыжок", LABEL_SIZE, dim);
 
-        Ok(Menu {
+        Menu {
             play: Button::new(Rect::new(x, top, bw, bh)),
             exit: Button::new(Rect::new(x, top + bh + 24.0, bw, bh)).with_colors(
                 Color::rgb(66, 34, 40),
@@ -129,7 +128,7 @@ impl Menu {
             title_shadow,
             hint,
             laid_out_for: view,
-        })
+        }
     }
 
     /// Пересобирает раскладку, но только если размер окна действительно
@@ -178,9 +177,7 @@ impl Menu {
     pub fn draw(&self, d: &mut Draw<'_>, view: (u32, u32)) -> Result<(), Error> {
         let (vw, vh) = (view.0 as f32, view.1 as f32);
 
-        let title_size = self.title.size();
-        let title_shadow_size = self.title_shadow.size();
-        let hint_size = self.hint.size();
+        let title_h = self.title.size().1 as f32;
 
         // Панель вокруг кнопок: шире их на 40, чтобы текст не лип к рамке.
         let play = self.play.rect();
@@ -200,7 +197,7 @@ impl Menu {
         // Зазор от заголовка до панели считаем от его настоящей высоты, а не
         // константой: кегль заголовка задаётся шрифтом, и при правке того
         // шрифта висящий в небе заголовок не должен поехать.
-        let title_y = panel.y - TITLE_GAP - title_size.1 as f32 / 2.0 + 90.0;
+        let title_y = panel.y - TITLE_GAP - title_h / 2.0 + 90.0;
         let hint_y = panel.y + panel.h + 40.0;
 
         d.screen_space(|d| {
@@ -228,20 +225,13 @@ impl Menu {
                 PANEL_INNER,
             )?;
 
-            // Заголовок с тенью: тёмный со сдвигом, светлый поверх.
-            d.fill_textured_object(
-                &Object::from_xywh(
-                    vw / 2.0 + 3.0,
-                    title_y + 3.0,
-                    title_shadow_size.0 as f32,
-                    title_shadow_size.1 as f32,
-                ),
-                &self.title_shadow,
-            )?;
-            d.fill_textured_object(
-                &Object::from_xywh(vw / 2.0, title_y, title_size.0 as f32, title_size.1 as f32),
-                &self.title,
-            )?;
+            // Заголовок с тенью: тёмный со сдвигом, светлый поверх. Якорь по
+            // умолчанию -- центр, поэтому позиция задаёт середину строки.
+            self.title_shadow
+                .clone()
+                .at(vw / 2.0 + 3.0, title_y + 3.0)
+                .draw(d)?;
+            self.title.clone().at(vw / 2.0, title_y).draw(d)?;
 
             self.play.draw(d, &self.play_label)?;
             self.exit.draw(d, &self.exit_label)?;
@@ -250,10 +240,7 @@ impl Menu {
             bevel(d, play, self.play.state() != ButtonState::Idle)?;
             bevel(d, exit, self.exit.state() != ButtonState::Idle)?;
 
-            d.fill_textured_object(
-                &Object::from_xywh(vw / 2.0, hint_y, hint_size.0 as f32, hint_size.1 as f32),
-                &self.hint,
-            )
+            self.hint.clone().at(vw / 2.0, hint_y).draw(d)
         })
     }
 }

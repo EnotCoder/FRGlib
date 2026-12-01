@@ -13,8 +13,9 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # Shared SDL3: Java calls System.loadLibrary("SDL3") before it gets to us.
-# `build-from-source` also builds SDL3_ttf if the `ttf` feature is on, so the
-# same switch works for real games.
+# `build-from-source` compiles the C library together with the Rust code, so
+# the same switch works for real games. Text comes from `frglib` itself, so no
+# SDL3_ttf is involved.
 sdl3 = { version = "0.20", features = ["build-from-source"] }
 
 # Pinned so the C library matches the Java glue in android/app/src/main/java

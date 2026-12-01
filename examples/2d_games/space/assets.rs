@@ -2,13 +2,19 @@
 
 use std::path::PathBuf;
 
-use frglib::Image;
+use frglib::{Font, Image};
 
 use crate::bodies::{get_planets, Planet};
 
 /// Шрифт, общий для всех примеров.
-pub fn font_path() -> PathBuf {
-    shared_asset("font.otf")
+///
+/// Вшит в бинарник, а не читается с диска: на Android файл лежит внутри APK,
+/// куда обычный `std::fs` не достаёт, а `include_bytes!` работает одинаково
+/// на всех платформах.
+pub fn load_font() -> Result<Font, Box<dyn std::error::Error>> {
+    Ok(Font::from_bytes(
+        include_bytes!("../assets/font.otf").to_vec(),
+    )?)
 }
 
 /// Корень папки с ассетами.
@@ -32,11 +38,6 @@ fn assets_root() -> PathBuf {
 /// Картинка из папки ассетов этого примера.
 fn asset(name: &str) -> PathBuf {
     assets_root().join("space").join(name)
-}
-
-/// Ассет, общий для примеров: шрифт лежит один на всех.
-fn shared_asset(name: &str) -> PathBuf {
-    assets_root().join(name)
 }
 
 /// Загружает спрайт Солнца и собирает планеты с их спутниками.

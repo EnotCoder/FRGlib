@@ -49,17 +49,14 @@ impl Image {
 
     /// Takes over a surface that was decoded somewhere else.
     ///
-    /// This is the way in for pixels `frglib` never saw. Anything that
-    /// produces an SDL surface and an example wants to draw it -- SDL3_ttf
-    /// rendering a line of text, a procedural pattern, a gradient -- has
-    /// nowhere else to go: [`Draw`](crate::Draw) takes an `Image`, and until
-    /// now the only way to get one was a file on disk.
+    /// This is the way in for pixels `frglib` never saw: a procedural pattern,
+    /// a gradient, or an image decoded by a library the caller already uses.
+    /// [`Draw`](crate::Draw) takes an `Image`, and until now the only way to
+    /// get one was a file on disk.
     ///
-    /// It is also what keeps font code out of the library. Parsing an OTF is a
-    /// large, security-sensitive job, and a game library has no business doing
-    /// it on behalf of every user. So `frglib` leaves SDL3_ttf alone, and an
-    /// example that wants text pulls it in as a dev-dependency and hands the
-    /// result over here.
+    /// Text does not need this bridge: [`Font`](crate::Font) and
+    /// [`Text`](crate::Text) render strings inside the crate and upload their
+    /// pixels directly.
     ///
     /// The usual caveat of sdl3 types in a public signature applies here: the
     /// surface is the same one sdl3 uses, so it is tied to the sdl3 version this

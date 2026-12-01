@@ -1,9 +1,8 @@
 //! Кнопки: три состояния и клик по отпусканию.
 //!
-//! Подписи рисует SDL3_ttf, а кнопка принимает их готовыми картинками и
-//! ничего про шрифты не знает. Поэтому в библиотеке ни SDL3_ttf, ни
-//! `ab_glyph`, ни `rusttype` нет: разбор шрифтов остаётся на стороне того,
-//! кому текст действительно нужен.
+//! Подписи -- [`Text`] из `frglib`: шрифт разбирает `fontdue` внутри
+//! библиотеки, а кнопка получает готовый текст и ничего не знает про файл
+//! шрифта. SDL3_ttf больше не нужен.
 //!
 //! Кнопки нарисованы поверх мира -- в кадре есть камера, и она не должна
 //! уносить интерфейс с собой.
@@ -13,10 +12,8 @@
 use std::path::PathBuf;
 
 use frglib::{
-    Button, Camera, Color, Event, FrameClock, Image, Keycode, Label, Object, Rect, TextCache, Vec2,
-    Window,
+    Button, Camera, Color, Event, Font, FrameClock, Keycode, Object, Rect, Text, Vec2, Window,
 };
-use sdl3::pixels::Color as SdlColor;
 
 fn asset(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -25,9 +22,8 @@ fn asset(name: &str) -> PathBuf {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let ttf = sdl3::ttf::init()?;
-    let font = ttf.load_font(asset("font.otf"), 28.0)?;
-    let white = SdlColor::RGBA(238, 242, 250, 255);
+    let font = Font::from_file(asset("font.otf"))?;
+    let white = Color::rgb(238, 242, 250);
 
     let mut window = Window::builder("frglib ui — кнопки")
         .size(720, 480)
@@ -35,14 +31,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .pixel_art(true)
         .build()?;
 
-    // Подпись -- это просто картинка. Кнопке всё равно, чем она нарисована.
-    //
-    // Кеш хранит строки, которые меняются: состояния кнопок и переключатель
-    // звука. Без него тот же "звук: да" разбирался бы заново шестьдесят раз
-    // в секунду, хотя шрифт с той же формулой уже разобран.
-    let mut labels = TextCache::new(|text: &str| -> Result<Image, Box<dyn std::error::Error>> {
-        Ok(Image::from_surface(font.render(text).solid(white)?))
-    });
+    // Статичные подписи рисуются один раз: кнопка забирает их по ссылке.
+    let play_text = Text::new(&font, "Играть", 28.0).color(white);
+    let sound_text = Text::new(&font, "Звук", 28.0).color(white);
+    let quit_text = Text::new(&font, "Выход", 28.0).color(white);
 
     let mut play = Button::new(Rect::new(60.0, 150.0, 200.0, 56.0));
     let mut sound = Button::new(Rect::new(60.0, 226.0, 200.0, 56.0));
@@ -113,10 +105,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let view = window.size();
         let (vw, vh) = (view.0 as f32, view.1 as f32);
 
-        // Строки кладём в кеш до кадра: внутри замыкания это был бы второй
-        // изменяемый займ на тот же ресурс. В кеше только то, что меняется:
-        // состояния кнопок и переключатель звука -- статичные подписи кнопок
-        // отрендерены один раз до цикла.
+        // Строки, которые меняются, просто собираются заново: глифы уже в
+        // кеше шрифта, поэтому разбор OTF не повторяется.
         let note = if sound_on {
             "звук: да"
         } else {
@@ -129,14 +119,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             name(quit.state())
         );
 
-        labels.keep(note)?;
-        labels.keep(&line)?;
-        labels.keep("Играть")?;
-        labels.keep("Звук")?;
-        labels.keep("Выход")?;
-
-        let note_label = Label::new(labels.get(note)).at(vw / 2.0, 60.0);
-        let line_label = Label::new(labels.get(&line)).at(vw / 2.0, vh - 50.0);
+        let note_text = Text::new(&font, note, 24.0)
+            .color(white)
+            .at(vw / 2.0, 60.0);
+        let line_text = Text::new(&font, &line, 20.0)
+            .color(Color::rgb(150, 162, 190))
+            .at(vw / 2.0, vh - 50.0);
 
         window.frame_with(|d| {
             d.set_camera(camera);
@@ -150,13 +138,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             };
             d.fill_object(&dot, dot_color)?;
 
-            play.draw(d, labels.get("Играть"))?;
-            sound.draw(d, labels.get("Звук"))?;
-            quit.draw(d, labels.get("Выход"))?;
+            play.draw(d, &play_text)?;
+            sound.draw(d, &sound_text)?;
+            quit.draw(d, &quit_text)?;
 
-            // Всё это -- интерфейс, `Label::draw` снимает камеру сам.
-            note_label.draw(d)?;
-            line_label.draw(d)
+            // Всё это -- интерфейс, `Text::draw` снимает камеру сам.
+            note_text.draw(d)?;
+            line_text.draw(d)
         })?;
 
         clock.tick();

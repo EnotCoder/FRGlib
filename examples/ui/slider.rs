@@ -2,8 +2,8 @@
 //!
 //! Слайдер, в отличие от кнопки, не знает своего текста: подпись стоит
 //! *рядом* с дорожкой, а не на ней, иначе ручка наполовину её закрывает. Поэтому
-//! `Slider::draw` рисует только дорожку, заливку и ручку, а текст -- тот же
-//! SDL3_ttf, что и в примере с кнопками, посаженный на экран через [`Label`].
+//! `Slider::draw` рисует только дорожку, заливку и ручку, а текст -- это
+//! [`Text`] из `frglib`: шрифт разбирает `fontdue` внутри библиотеки.
 //!
 //! Три слайдера подобраны так, чтобы показать три разных случая: непрерывный
 //! (громкость), с дробным шагом (скорость) и целочисленный (размер). Ручка
@@ -17,10 +17,9 @@
 use std::path::PathBuf;
 
 use frglib::{
-    Anchor, Camera, Color, Event, FrameClock, Image, Keycode, Label, Object, Rect, Slider,
-    SliderState, TextCache, Vec2, Window,
+    Anchor, Camera, Color, Event, Font, FrameClock, Keycode, Object, Rect, Slider, SliderState,
+    Text, Vec2, Window,
 };
-use sdl3::pixels::Color as SdlColor;
 
 /// Размеры дорожки. Горизонтальное положение -- не константа: оно считается
 /// от настоящего размера окна, см. `layout`.
@@ -77,14 +76,12 @@ fn layout(view: (u32, u32)) -> [Rect; ROWS] {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let ttf = sdl3::ttf::init()?;
     // Два кегля: крупный для подписей и заголовка, мелкий для длинных строк
     // внизу. Один кегль на всё означал бы либо мелкий заголовок, либо строку,
-    // которая не влезает в окно. Кеша тоже два -- по одному на кегль.
-    let font = ttf.load_font(asset("font.otf"), 38.0)?;
-    let font_small = ttf.load_font(asset("font.otf"), 24.0)?;
-    let white = SdlColor::RGBA(238, 242, 250, 255);
-    let dim = SdlColor::RGBA(140, 152, 180, 255);
+    // которая не влезает в окно.
+    let font = Font::from_file(asset("font.otf"))?;
+    let white = Color::rgb(238, 242, 250);
+    let dim = Color::rgb(140, 152, 180);
 
     let mut window = Window::builder("frglib ui — слайдеры")
         .size(720, 480)
@@ -116,22 +113,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Color::rgb(196, 150, 60),
         );
 
-    // Кеш рендерит сам: библиотека шрифтов не видит, ей достаётся готовая
-    // картинка. Считаем до кадра -- внутри замыкания это был бы второй
-    // изменяемый займ на тот же ресурс.
-    let mut big = TextCache::new(|text: &str| -> Result<Image, Box<dyn std::error::Error>> {
-        Ok(Image::from_surface(font.render(text).solid(white)?))
-    });
-    let mut small = TextCache::new(|text: &str| -> Result<Image, Box<dyn std::error::Error>> {
-        Ok(Image::from_surface(font_small.render(text).solid(dim)?))
-    });
-
-    // Подписи и подсказка не меняются, поэтому кладутся в кеш один раз.
-    big.keep("СЛАЙДЕРЫ")?;
-    big.keep("громкость")?;
-    big.keep("скорость")?;
-    big.keep("размер")?;
-    small.keep("тяните мышью: значение меняется уже на нажатии")?;
+    // Подписи и подсказка не меняются -- растеризуем один раз. Клонирование
+    // текста дешёвое: пиксели общие, меняются только позиция и якорь.
+    let heading = Text::new(&font, "СЛАЙДЕРЫ", 38.0).color(white);
+    let names = [
+        Text::new(&font, "громкость", 38.0).color(white),
+        Text::new(&font, "скорость", 38.0).color(white),
+        Text::new(&font, "размер", 38.0).color(white),
+    ];
+    let hint = Text::new(
+        &font,
+        "тяните мышью: значение меняется уже на нажатии",
+        24.0,
+    )
+    .color(dim);
 
     let mut pressed: Vec<Keycode> = Vec::new();
     let mut clock = FrameClock::new(60.0);
@@ -224,8 +219,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             trail.pop();
         }
 
-        // Значения и состояния -- строки, которые меняются, поэтому кладутся
-        // в кеш каждый кадр: закешированное не перерисовывается.
+        // Значения и состояния -- строки, которые меняются. Глифы уже в кеше
+        // шрифта, поэтому разбор OTF не повторяется.
         let value_volume = format!("{:.2}", volume.value());
         let value_speed = format!("{:.1}", speed.value());
         let value_size = format!("{:.0}", size.value());
@@ -237,10 +232,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             moved
         );
 
-        big.keep(&value_volume)?;
-        big.keep(&value_speed)?;
-        big.keep(&value_size)?;
-        small.keep(&states)?;
+        let values = [
+            Text::new(&font, &value_volume, 38.0).color(white),
+            Text::new(&font, &value_speed, 38.0).color(white),
+            Text::new(&font, &value_size, 38.0).color(white),
+        ];
+        let states_text = Text::new(&font, &states, 24.0).color(dim);
 
         let (vw, vh) = (view.0 as f32, view.1 as f32);
 
@@ -263,13 +260,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             )?;
 
             // Интерфейс -- значит координаты экрана. Именно это и делает
-            // `Slider::draw` и `Label::draw` внутри: они снимают камеру на
+            // `Slider::draw` и `Text::draw` внутри: они снимают камеру на
             // время вызова.
             volume.draw(d)?;
             speed.draw(d)?;
             size.draw(d)?;
 
-            Label::new(big.get("СЛАЙДЕРЫ"))
+            heading
+                .clone()
                 .anchored(Anchor::Top)
                 .at(vw / 2.0, 30.0)
                 .draw(d)?;
@@ -279,36 +277,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // пикселей ширины: в tiled-режиме, где окно уже, текст уезжал
             // за край. Теперь всё считается от дорожки, а отступ от края
             // окна держит текст на месте даже в очень узком окне.
-            for (row, (name_text, value_text)) in [
-                ("громкость", value_volume.as_str()),
-                ("скорость", value_speed.as_str()),
-                ("размер", value_size.as_str()),
-            ]
-            .into_iter()
-            .enumerate()
+            for (row, (name_text, value_text)) in
+                names.iter().zip(values.iter()).enumerate()
             {
                 let track = rects[row];
                 let cy = track.y + track.h / 2.0;
 
-                let name = Label::new(big.get(name_text)).anchored(Anchor::TopRight);
-                let value = Label::new(big.get(value_text)).anchored(Anchor::TopLeft);
+                let name_text = name_text.clone().anchored(Anchor::TopRight);
+                let value_text = value_text.clone().anchored(Anchor::TopLeft);
 
                 // Якорь стоит ровно на краю дорожки, но так, чтобы сам текст
                 // остался внутри окна: узкое окно сдвигает подпись вправо, а
                 // значение влево, и они съезжаются на дорожку, но не за край.
-                let name_x = (track.x - GAP).max(name.size().0 as f32 + MARGIN);
-                let value_x = (track.x + track.w + GAP).min(vw - value.size().0 as f32 - MARGIN);
+                let name_x = (track.x - GAP).max(name_text.size().0 as f32 + MARGIN);
+                let value_x =
+                    (track.x + track.w + GAP).min(vw - value_text.size().0 as f32 - MARGIN);
 
-                name.at(name_x, cy).draw(d)?;
-                value.at(value_x, cy).draw(d)?;
+                name_text.at(name_x, cy).draw(d)?;
+                value_text.at(value_x, cy).draw(d)?;
             }
 
-            Label::new(small.get("тяните мышью: значение меняется уже на нажатии"))
+            hint.clone()
                 .anchored(Anchor::Bottom)
                 .at(vw / 2.0, vh - 66.0)
                 .draw(d)?;
 
-            Label::new(small.get(&states))
+            states_text
+                .clone()
                 .anchored(Anchor::Bottom)
                 .at(vw / 2.0, vh - 26.0)
                 .draw(d)

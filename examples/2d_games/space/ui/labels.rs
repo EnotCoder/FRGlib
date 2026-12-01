@@ -1,6 +1,6 @@
 //! Подписи тел: собираются в мировых координатах, рисуются в экранных.
 
-use frglib::{Anchor, Camera, Draw, Label, Vec2};
+use frglib::{Anchor, Camera, Draw, Vec2};
 
 use super::Ui;
 use crate::bodies::{Planet, PlanetPose};
@@ -95,12 +95,14 @@ impl Ui<'_> {
             // Тень на пиксель вниз-вправо: подпись не теряется на светлом
             // диске планеты и на ярких кольцах Сатурна.
             let shadow = self.px(1.0).max(1.0);
-            Label::new(self.shadow.get(label.name))
+            self.shadow
+                .text(label.name)
                 .at(position.x + shadow, y + shadow)
                 .anchored(Anchor::Bottom)
                 .draw(d)?;
 
-            Label::new(self.value.get(label.name))
+            self.value
+                .text(label.name)
                 .at(position.x, y)
                 .anchored(Anchor::Bottom)
                 .draw(d)?;

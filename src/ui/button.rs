@@ -1,8 +1,9 @@
 //! A rectangular button with a caption, clicked on release.
 
 use crate::event::MouseButton;
-use crate::graphics::{Color, Image, Object};
+use crate::graphics::{Color, Object};
 use crate::math::Rect;
+use crate::ui::Text;
 use crate::window::{Draw, Error};
 use crate::Event;
 
@@ -20,10 +21,8 @@ pub enum ButtonState {
 /// A rectangle that does something when it is clicked.
 ///
 /// The button knows where it is and what state it is in, but not what is
-/// written on it: [`draw`](Self::draw) is handed the caption. That keeps fonts
-/// on the caller's side of the line, since this crate has never made anybody
-/// pay for a text parser they did not ask for, and it keeps the click logic
-/// testable without a window.
+/// written on it: [`draw`](Self::draw) is handed the caption. Keeping the text
+/// out of the button makes the click logic testable without a window.
 ///
 /// ```no_run
 /// # fn main() -> Result<(), frglib::Error> {
@@ -55,7 +54,7 @@ impl Button {
     /// A button covering `rect`.
     ///
     /// It draws nothing until [`draw`](Self::draw) is given a caption, which
-    /// can be an [`Image`] of a word, an icon, or anything else square.
+    /// is a [`Text`] rendered by [`Font`](crate::Font).
     pub fn new(rect: Rect) -> Self {
         Button {
             rect,
@@ -142,15 +141,15 @@ impl Button {
     /// Draws the background and the caption, centred on each other.
     ///
     /// The caption keeps its own size, so a `rect` larger than the text leaves
-    /// a margin rather than stretching the letters.
-    pub fn draw(&self, d: &mut Draw<'_>, label: &Image) -> Result<(), Error> {
+    /// a margin rather than stretching the letters. The caption's own position
+    /// and anchor are ignored: a button always centres it.
+    pub fn draw(&self, d: &mut Draw<'_>, caption: &Text) -> Result<(), Error> {
         let background = match self.state {
             ButtonState::Idle => self.idle,
             ButtonState::Hover => self.hover,
             ButtonState::Pressed => self.pressed,
         };
 
-        let (lw, lh) = label.size();
         let cx = self.rect.x + self.rect.w / 2.0;
         let cy = self.rect.y + self.rect.h / 2.0;
 
@@ -160,7 +159,7 @@ impl Button {
                 background,
             )?;
 
-            d.fill_textured_object(&Object::from_xywh(cx, cy, lw as f32, lh as f32), label)
+            caption.draw_centered(d, cx, cy)
         })
     }
 
@@ -169,8 +168,8 @@ impl Button {
     ///
     /// The GPU counterpart of [`draw`](Self::draw): same colours and the same
     /// centred caption, but the caption is text from a
-    /// [`FontId`](crate::gpu::FontId) loaded by the renderer instead of an
-    /// [`Image`]. The button is drawn in screen space and the renderer's
+    /// [`FontId`](crate::gpu::FontId) loaded by the renderer instead of a
+    /// [`Text`]. The button is drawn in screen space and the renderer's
     /// previous camera is restored afterwards.
     ///
     /// ```no_run

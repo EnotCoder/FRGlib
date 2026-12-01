@@ -3,9 +3,7 @@
 //! По умолчанию видна одна строка самых нужных клавиш. `H` раскрывает
 //! полный список с секциями -- он иначе занимал бы пол-экрана постоянно.
 
-use std::error::Error;
-
-use frglib::{Anchor, Draw, Label, Vec2};
+use frglib::{Anchor, Draw, Vec2};
 
 use super::{draw_panel, draw_separator, Ui};
 use crate::consts::{
@@ -15,23 +13,6 @@ use crate::consts::{
 };
 
 impl Ui<'_> {
-    /// Тексты подсказки не меняются -- кэшируем их один раз при запуске.
-    pub fn keep_controls(&mut self) -> Result<(), Box<dyn Error>> {
-        self.dim.keep(CONTROLS)?;
-        self.accent.keep(HELP_TITLE)?;
-
-        for &(section, rows) in HELP_SECTIONS {
-            self.accent.keep(section)?;
-
-            for &(key, description) in rows {
-                self.value.keep(key)?;
-                self.body.keep(description)?;
-            }
-        }
-
-        Ok(())
-    }
-
     /// Рисует либо свёрнутую подсказку, либо полный список по `H`.
     pub fn draw_controls(
         &self,
@@ -48,19 +29,18 @@ impl Ui<'_> {
 
     fn draw_hint(&self, d: &mut Draw, window: Vec2) -> Result<(), frglib::Error> {
         let scale = self.scale;
-        let image = self.dim.get(CONTROLS);
+        let text = self.dim.text(CONTROLS);
         let padding = self.size(CONTROLS_PADDING);
         let margin = self.size(CONTROLS_MARGIN);
-        let width = image.size().0 as f32 + padding.x * 2.0;
-        let height = image.size().1 as f32 + padding.y * 2.0;
+        let width = text.size().0 as f32 + padding.x * 2.0;
+        let height = text.size().1 as f32 + padding.y * 2.0;
         let x = margin.x;
         let y = window.y - margin.y - height;
 
         d.screen_space(|d| {
             draw_panel(d, x, y, width, height, None, scale)?;
 
-            Label::new(image)
-                .at(x + padding.x, y + padding.y)
+            text.at(x + padding.x, y + padding.y)
                 .anchored(Anchor::TopLeft)
                 .draw(d)
         })
@@ -75,7 +55,7 @@ impl Ui<'_> {
         let section_gap = self.px(HELP_SECTION_GAP);
         let row_height = self.px(HELP_ROW_HEIGHT);
 
-        let title_height = self.accent.get(HELP_TITLE).size().1 as f32;
+        let title_height = self.accent.text(HELP_TITLE).size().1 as f32;
         let content_width = panel_width - padding * 2.0;
 
         let mut height = padding * 2.0 + title_height + title_gap + 1.0 + title_gap;
@@ -97,7 +77,8 @@ impl Ui<'_> {
 
             let mut cursor = y + padding;
 
-            Label::new(self.accent.get(HELP_TITLE))
+            self.accent
+                .text(HELP_TITLE)
                 .at(content_x, cursor)
                 .anchored(Anchor::TopLeft)
                 .draw(d)?;
@@ -107,7 +88,8 @@ impl Ui<'_> {
             cursor += 1.0 + title_gap;
 
             for &(section, rows) in HELP_SECTIONS {
-                Label::new(self.accent.get(section))
+                self.accent
+                    .text(section)
                     .at(content_x, cursor)
                     .anchored(Anchor::TopLeft)
                     .draw(d)?;
@@ -115,12 +97,14 @@ impl Ui<'_> {
                 cursor += section_height;
 
                 for &(key, description) in rows {
-                    Label::new(self.value.get(key))
+                    self.value
+                        .text(key)
                         .at(content_x + self.px(HELP_KEY_X), cursor)
                         .anchored(Anchor::TopLeft)
                         .draw(d)?;
 
-                    Label::new(self.body.get(description))
+                    self.body
+                        .text(description)
                         .at(content_x + self.px(HELP_DESC_X), cursor)
                         .anchored(Anchor::TopLeft)
                         .draw(d)?;

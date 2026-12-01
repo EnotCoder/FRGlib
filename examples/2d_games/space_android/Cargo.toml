@@ -15,9 +15,10 @@ crate-type = ["cdylib"]
 # The game code lives in the desktop example; only the entry point differs.
 frglib = { path = "../../.." }
 
-# Shared SDL3 + SDL3_ttf: Java calls System.loadLibrary("SDL3") before it gets
-# to us, so the libraries have to stay separate .so files inside the APK.
-sdl3 = { version = "0.20", features = ["ttf", "build-from-source"] }
+# Shared SDL3: Java calls System.loadLibrary("SDL3") before it gets to us, so
+# the library has to stay a separate .so file inside the APK. Text is drawn by
+# `frglib` through `fontdue`, so SDL3_ttf is not needed at all.
+sdl3 = { version = "0.20", features = ["build-from-source"] }
 
 # Pinned to the SDL version whose Java glue is checked in under
 # android/app/src/main/java. SDLActivity refuses to start when the two differ.

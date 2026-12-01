@@ -2,6 +2,10 @@
 //!
 //! У каждой панели есть общий фон, рамка и акцентная полоса слева, поэтому
 //! оформление живёт здесь, а раскладка -- в соседних модулях.
+//!
+//! Текст рисует сам `frglib`: один [`Font`] на всё, а [`TextStyle`] -- это
+//! кегль и цвет, из которых строка делается одной функцией. Старое деление на
+//! «кэши» исчезло: глифы кеширует [`Font`], а собранная строка стоит дёшево.
 
 mod controls;
 mod hud;
@@ -13,65 +17,74 @@ pub use hud::HudState;
 pub use info::{moon_info, planet_info, sun_info, BodyInfo};
 pub use labels::collect_name_labels;
 
-use std::error::Error;
-use std::rc::Rc;
+use frglib::{Color, Draw, Font, Object, Text, Vec2};
 
-use frglib::{Color, Draw, Image, Object, TextCache, Vec2};
-
-use crate::bodies::Planet;
 use crate::consts::{
-    PANEL_ACCENT_WIDTH, PANEL_BG, PANEL_BORDER, PANEL_SEPARATOR, TEXT_ACCENT, TEXT_BODY,
-    TEXT_BRIGHT, TEXT_DIM, TEXT_GOOD, TEXT_SHADOW, TEXT_TITLE, TEXT_WARN,
+    FONT_HUD, FONT_TITLE, PANEL_ACCENT_WIDTH, PANEL_BG, PANEL_BORDER, PANEL_SEPARATOR, TEXT_ACCENT,
+    TEXT_BODY, TEXT_BRIGHT, TEXT_DIM, TEXT_GOOD, TEXT_SHADOW, TEXT_TITLE, TEXT_WARN,
 };
 
-/// Как рисуется строка: шрифт и цвет зашиты в замыкание.
-type Renderer<'a> = Box<dyn FnMut(&str) -> Result<Image, Box<dyn Error>> + 'a>;
-type Cache<'a> = TextCache<Renderer<'a>>;
+/// Кегль и цвет строки интерфейса.
+///
+/// Копирует то, что раньше было зашито в замыкание кэша: шрифт, размер и
+/// цвет. `text` собирает из этого готовый [`Text`].
+pub struct TextStyle<'a> {
+    font: &'a Font,
+    size: f32,
+    color: Color,
+}
 
-/// Владелец кэшей текста и всех панелей интерфейса.
+impl TextStyle<'_> {
+    /// Строка этого стиля. Повторный вызов не разбирает шрифт заново: глифы
+    /// уже в кеше [`Font`].
+    pub fn text(&self, text: impl AsRef<str>) -> Text {
+        Text::new(self.font, text, self.size).color(self.color)
+    }
+}
+
+/// Владелец стилей текста и всех панелей интерфейса.
 pub struct Ui<'a> {
-    title: Cache<'a>,
-    body: Cache<'a>,
-    value: Cache<'a>,
-    accent: Cache<'a>,
-    good: Cache<'a>,
-    warn: Cache<'a>,
-    dim: Cache<'a>,
-    shadow: Cache<'a>,
+    title: TextStyle<'a>,
+    body: TextStyle<'a>,
+    value: TextStyle<'a>,
+    accent: TextStyle<'a>,
+    good: TextStyle<'a>,
+    warn: TextStyle<'a>,
+    dim: TextStyle<'a>,
+    shadow: TextStyle<'a>,
     /// Множитель для всех размеров интерфейса. Равен плотности пикселей окна:
     /// на телефоне и HiDPI-мониторе панели и отступы растут вместе со шрифтом.
     scale: f32,
 }
 
 impl<'a> Ui<'a> {
-    /// Создаёт кэши текста: крупный шрифт для заголовка карточки и меньший
-    /// для всего остального. Цвет входит в кэш, поэтому на каждый цвет --
-    /// свой шрифт, но сам файл шрифта читается один раз.
+    /// Создаёт стили текста: крупный для заголовка карточки и меньший для
+    /// всего остального.
     ///
-    /// `scale` -- плотность пикселей окна; шрифты уже должны быть загружены
-    /// с её учётом, а здесь она растягивает отступы и панели.
-    pub fn new(info_font: sdl3::ttf::Font<'a>, hud_font: sdl3::ttf::Font<'a>, scale: f32) -> Self {
-        let info_font = Rc::new(info_font);
-        let hud_font = Rc::new(hud_font);
+    /// `scale` -- плотность пикселей окна; кегли умножаются на неё, а отступы
+    /// и панели растягивает [`Ui::px`] и [`Ui::size`].
+    pub fn new(font: &'a Font, scale: f32) -> Self {
+        let scale = scale.max(1.0);
 
-        let cache = |font: Rc<sdl3::ttf::Font<'a>>, color: Color| -> Cache<'a> {
-            let color: sdl3::pixels::Color = color.into();
+        let title_size = FONT_TITLE * scale;
+        let hud_size = FONT_HUD * scale;
 
-            TextCache::new(Box::new(move |text: &str| {
-                Ok(Image::from_surface(font.render(text).blended(color)?))
-            }))
+        let style = |size: f32, color: Color| TextStyle {
+            font,
+            size,
+            color,
         };
 
         Self {
-            title: cache(Rc::clone(&info_font), TEXT_TITLE),
-            body: cache(Rc::clone(&hud_font), TEXT_BODY),
-            value: cache(Rc::clone(&hud_font), TEXT_BRIGHT),
-            accent: cache(Rc::clone(&hud_font), TEXT_ACCENT),
-            good: cache(Rc::clone(&hud_font), TEXT_GOOD),
-            warn: cache(Rc::clone(&hud_font), TEXT_WARN),
-            dim: cache(Rc::clone(&hud_font), TEXT_DIM),
-            shadow: cache(Rc::clone(&hud_font), TEXT_SHADOW),
-            scale: scale.max(1.0),
+            title: style(title_size, TEXT_TITLE),
+            body: style(hud_size, TEXT_BODY),
+            value: style(hud_size, TEXT_BRIGHT),
+            accent: style(hud_size, TEXT_ACCENT),
+            good: style(hud_size, TEXT_GOOD),
+            warn: style(hud_size, TEXT_WARN),
+            dim: style(hud_size, TEXT_DIM),
+            shadow: style(hud_size, TEXT_SHADOW),
+            scale,
         }
     }
 
@@ -83,26 +96,6 @@ impl<'a> Ui<'a> {
     /// То же для парных размеров: отступов, полей и размеров панелей.
     pub(super) fn size(&self, value: Vec2) -> Vec2 {
         value * self.scale
-    }
-
-    /// Имена тел не меняются -- кэшируем их один раз при запуске.
-    /// Тень нужна, чтобы подпись читалась и на светлом диске планеты.
-    pub fn keep_body_names(&mut self, planets: &[Planet]) -> Result<(), Box<dyn Error>> {
-        for name in [
-            "Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune",
-        ] {
-            self.value.keep(name)?;
-            self.shadow.keep(name)?;
-        }
-
-        for planet in planets {
-            for moon in &planet.moons {
-                self.value.keep(moon.name)?;
-                self.shadow.keep(moon.name)?;
-            }
-        }
-
-        Ok(())
     }
 }
 

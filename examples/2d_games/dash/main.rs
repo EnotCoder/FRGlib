@@ -17,7 +17,7 @@ mod player;
 
 use std::path::PathBuf;
 
-use frglib::{Camera, Event, FrameClock, Image, Keycode, Vec2, Window};
+use frglib::{Camera, Event, Font, FrameClock, Image, Keycode, Vec2, Window};
 
 use draw::{draw_player, Tiles, SKY_TOP};
 use level::{parse, COLS, GROUND, GROUND_SCREEN, TILE};
@@ -52,7 +52,7 @@ enum Screen {
     Play,
 }
 
-/// Все три источника ошибок -- sdl3, шрифт и сам frglib -- реализуют
+/// И sdl3, и разбор шрифта, и сам frglib отдают ошибки, реализующие
 /// `std::error::Error`, так что один ящик вместо собственного типа ошибки на
 /// тридцать строк.
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -83,14 +83,11 @@ fn main() -> Result<()> {
     let top_tex = window.upload(&floor_top)?;
     let body_tex = window.upload(&floor_body)?;
 
-    // Шрифт и меню живут за счёт dev-зависимости SDL3_ttf: в самом крейте её
-    // нет. Один шрифт на все примеры -- `examples/assets/font.otf`.
-    let ttf = sdl3::ttf::init()?;
-    let font = ttf.load_font(shared_asset("font.otf"), 32.0)?;
-    // Заголовок крупнее подписей: тот же файл, другой кегль. Один объект
-    // `Font` на оба не годится -- размер у него общий на весь объект.
-    let title_font = ttf.load_font(shared_asset("font.otf"), 64.0)?;
-    let mut menu = menu::Menu::new(&font, &title_font, window.size())?;
+    // Один шрифт на все примеры -- `examples/assets/font.otf`. Разбирает его
+    // сам `frglib`, а кегль задаётся уже у каждой строки: заголовку достаётся
+    // крупный, подписям -- мелкий.
+    let font = Font::from_file(shared_asset("font.otf"))?;
+    let mut menu = menu::Menu::new(&font, window.size());
 
     let grid = parse();
     let tiles = Tiles::new(top_tex, body_tex, spike_tex);
@@ -195,8 +192,7 @@ fn main() -> Result<()> {
         window.frame_with(|d| {
             tiles.draw(d, &grid, camera, view)?;
 
-            // Куб. После смерти красим, чтобы было видно без текста: в
-            // библиотеке нет шрифтов.
+            // Куб. После смерти красим, чтобы это было видно и без надписи.
             draw_player(d, &player, cube_tex, cube_dead_tex)?;
 
             Ok(())

@@ -1,15 +1,25 @@
-//! Text placed on screen: where it goes, and how not to render it twice.
+//! Fonts and text placed on screen.
+//!
+//! A [`Font`] parses a TTF/OTF once with [`fontdue`]; a [`Text`] is one rendered
+//! string, ready to draw. Both live on this side of the crate, so a caller does
+//! not need SDL3_ttf, a surface or an [`Image`](crate::Image) just to put a
+//! caption on screen.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::Path;
+use std::rc::Rc;
 
-use crate::graphics::{Image, Object};
+use fontdue::{Font as Fontdue, FontSettings};
+
+use crate::graphics::{Color, Object};
 use crate::math::{Rect, Vec2};
 use crate::window::{Draw, Error};
 
-/// Which point of a [`Label`] its position refers to.
+/// Which point of a [`Text`] its position refers to.
 ///
-/// Every label is placed by one corner or edge, or by its centre. Centring is
-/// the default because that is what a caption on a screen usually does: the
+/// Every text block is placed by one corner or edge, or by its centre. Centring
+/// is the default because that is what a caption on a screen usually does: the
 /// caller says where the middle of the text goes and does not have to measure
 /// the text first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -37,9 +47,9 @@ pub enum Anchor {
 
 /// The box `size` covers once `anchor` is pinned to `position`.
 ///
-/// Returns the top-left corner, since that is what a [`Rect`] carries. Kept
-/// free of any `Image` so the whole placement rule is testable without a
-/// window, an SDL initialisation or a font.
+/// Returns the top-left corner, since that is what a [`Rect`] carries. Kept free
+/// of any text or GPU state so the whole placement rule is testable without a
+/// window or a font.
 fn place(anchor: Anchor, position: Vec2, size: (f32, f32)) -> Rect {
     let (w, h) = size;
 
@@ -58,19 +68,218 @@ fn place(anchor: Anchor, position: Vec2, size: (f32, f32)) -> Rect {
     Rect::new(position.x + dx, position.y + dy, w, h)
 }
 
-/// A line of already rendered text, put somewhere on screen.
+/// One rasterized glyph, kept in the [`Font`]'s cache.
+struct CachedGlyph {
+    metrics: fontdue::Metrics,
+    /// Alpha coverage, one byte per pixel, row major.
+    bitmap: Vec<u8>,
+}
+
+/// A parsed font, ready to render strings.
 ///
-/// The label holds an [`Image`] rather than a font, for the same reason a
-/// [`Button`](crate::Button) does: this crate has never made anybody pay for a
-/// text parser they did not ask for, so rendering stays on the caller's side
-/// and `frglib` only works out where the result goes.
+/// Loading a font is the only fallible step: once it is parsed, [`Text::new`]
+/// cannot fail. The font keeps rasterized glyphs in a cache, so a string that
+/// changes every frame re-uses the same glyph bitmaps instead of tracing the
+/// outlines again.
 ///
 /// ```no_run
 /// # fn main() -> Result<(), frglib::Error> {
-/// # let image = frglib::Image::from_surface(unimplemented!());
-/// use frglib::Label;
+/// use frglib::{Color, Font, Text};
 ///
-/// let hello = Label::new(&image).at(360.0, 240.0);
+/// let font = Font::from_file("assets/font.otf")?;
+/// let hello = Text::new(&font, "Hello", 48.0).color(Color::WHITE);
+/// # Ok(())
+/// # }
+/// ```
+pub struct Font {
+    font: Fontdue,
+    glyphs: RefCell<HashMap<(char, u32), Rc<CachedGlyph>>>,
+}
+
+impl Font {
+    /// Reads and parses a TTF/OTF from `path`.
+    pub fn from_file(path: impl AsRef<Path>) -> Result<Self, Error> {
+        let bytes = std::fs::read(path).map_err(Error::Io)?;
+        Self::from_bytes(bytes)
+    }
+
+    /// Parses a TTF/OTF already in memory.
+    ///
+    /// Handy with `include_bytes!`, which keeps the font in the binary and
+    /// removes the need to ship a separate file.
+    pub fn from_bytes(bytes: impl Into<Vec<u8>>) -> Result<Self, Error> {
+        let font = Fontdue::from_bytes(bytes.into(), FontSettings::default())
+            .map_err(|message| Error::Font(message.to_string()))?;
+
+        Ok(Font {
+            font,
+            glyphs: RefCell::new(HashMap::new()),
+        })
+    }
+
+    /// The cached glyph for `ch` at `size`, rasterizing it on first use.
+    fn glyph(&self, ch: char, size: f32) -> Rc<CachedGlyph> {
+        let key = (ch, size.to_bits());
+
+        if let Some(glyph) = self.glyphs.borrow().get(&key) {
+            return Rc::clone(glyph);
+        }
+
+        let (metrics, bitmap) = self.font.rasterize(ch, size);
+        let glyph = Rc::new(CachedGlyph { metrics, bitmap });
+        self.glyphs.borrow_mut().insert(key, Rc::clone(&glyph));
+        glyph
+    }
+
+    /// Ascent, descent and line height at `size`.
+    ///
+    /// A font without the relevant table gets a sensible em-based fallback
+    /// instead of a panic: text may sit a little oddly, but it still draws.
+    fn line_metrics(&self, size: f32) -> fontdue::LineMetrics {
+        self.font
+            .horizontal_line_metrics(size)
+            .unwrap_or(fontdue::LineMetrics {
+                ascent: size * 0.8,
+                descent: -size * 0.2,
+                line_gap: 0.0,
+                new_line_size: size,
+            })
+    }
+
+    /// Lays `text` out and rasterizes the whole block into one RGBA buffer.
+    ///
+    /// Lines are split on `\n` and left-aligned. The buffer is cropped to the
+    /// visible glyphs, with one transparent pixel of padding so nothing is
+    /// clipped at the edges.
+    fn rasterize(&self, text: &str, size: f32) -> Rasterized {
+        let size = if size.is_finite() && size > 0.0 {
+            size
+        } else {
+            1.0
+        };
+
+        let line = self.line_metrics(size);
+        let line_height = line.new_line_size.max(1.0);
+        let ascent = line.ascent;
+
+        let mut placed = Vec::new();
+        let mut min_x = f32::INFINITY;
+        let mut min_y = f32::INFINITY;
+        let mut max_x = f32::NEG_INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+
+        for (index, line_text) in text.split('\n').enumerate() {
+            let baseline = ascent + index as f32 * line_height;
+            let mut pen = 0.0;
+            let mut previous = None;
+
+            for ch in line_text.chars() {
+                if let Some(left) = previous {
+                    // Kerning is expected in pixels by fontdue: it scales the
+                    // font's own units for us.
+                    pen += self.font.horizontal_kern(left, ch, size).unwrap_or(0.0);
+                }
+
+                let glyph = self.glyph(ch, size);
+                let metrics = glyph.metrics;
+
+                if metrics.width > 0 && metrics.height > 0 {
+                    let x = pen + metrics.xmin as f32;
+                    let y = baseline - (metrics.ymin + metrics.height as i32) as f32;
+
+                    min_x = min_x.min(x);
+                    min_y = min_y.min(y);
+                    max_x = max_x.max(x + metrics.width as f32);
+                    max_y = max_y.max(y + metrics.height as f32);
+
+                    placed.push((x, y, glyph));
+                }
+
+                pen += metrics.advance_width;
+                previous = Some(ch);
+            }
+        }
+
+        if placed.is_empty() {
+            return Rasterized::EMPTY;
+        }
+
+        // One pixel of padding on every side keeps a fractional pen position
+        // from clipping the first or last column of a glyph.
+        const PADDING: u32 = 1;
+
+        let width = (max_x - min_x).ceil().max(1.0) as u32 + PADDING * 2;
+        let height = (max_y - min_y).ceil().max(1.0) as u32 + PADDING * 2;
+        let mut pixels = vec![0u8; width as usize * height as usize * 4];
+
+        for (x, y, glyph) in placed {
+            let left = (x - min_x).round() as i32 + PADDING as i32;
+            let top = (y - min_y).round() as i32 + PADDING as i32;
+            let metrics = glyph.metrics;
+
+            for row in 0..metrics.height {
+                for column in 0..metrics.width {
+                    let coverage = glyph.bitmap[row * metrics.width + column];
+
+                    if coverage == 0 {
+                        continue;
+                    }
+
+                    let px = left + column as i32;
+                    let py = top + row as i32;
+
+                    if px < 0 || py < 0 || px >= width as i32 || py >= height as i32 {
+                        continue;
+                    }
+
+                    let index = ((py as u32 * width + px as u32) * 4) as usize;
+                    let pixel = &mut pixels[index..index + 4];
+
+                    // The atlas-like white RGB plus coverage in alpha means
+                    // one texture can be tinted with any colour at draw time.
+                    pixel[0] = 255;
+                    pixel[1] = 255;
+                    pixel[2] = 255;
+                    pixel[3] = coverage.max(pixel[3]);
+                }
+            }
+        }
+
+        Rasterized {
+            pixels,
+            width,
+            height,
+        }
+    }
+}
+
+/// Pixels of one rendered string, shared by every clone of a [`Text`].
+struct Rasterized {
+    pixels: Vec<u8>,
+    width: u32,
+    height: u32,
+}
+
+impl Rasterized {
+    const EMPTY: Rasterized = Rasterized {
+        pixels: Vec::new(),
+        width: 0,
+        height: 0,
+    };
+}
+
+/// A line or block of text, already rendered and put somewhere on screen.
+///
+/// Created in one call from a [`Font`], a string and a size:
+///
+/// ```no_run
+/// # fn main() -> Result<(), frglib::Error> {
+/// # let font = frglib::Font::from_file("font.otf")?;
+/// use frglib::{Color, Text};
+///
+/// let hello = Text::new(&font, "Hello, world!", 48.0)
+///     .color(Color::rgb(236, 240, 248))
+///     .at(360.0, 240.0);
 ///
 /// // ...inside the frame closure:
 /// // hello.draw(d)?;
@@ -78,27 +287,33 @@ fn place(anchor: Anchor, position: Vec2, size: (f32, f32)) -> Rect {
 /// # }
 /// ```
 ///
+/// Cloning a text is cheap: the rendered pixels are shared, only the placement
+/// and colour are copied. That makes it practical to keep one rendered string
+/// and move a clone every frame.
+///
 /// Coordinates are screen ones. A [`Draw`] carrying a camera would drag the
-/// text around with the world, so [`draw`](Self::draw) takes the camera off
-/// for the length of the call and puts it back afterwards -- the same thing
+/// text around with the world, so [`draw`](Self::draw) takes the camera off for
+/// the length of the call and puts it back afterwards -- the same thing
 /// [`Button`](crate::Button) and [`Slider`](crate::Slider) do.
-pub struct Label<'a> {
-    image: &'a Image,
+#[derive(Clone)]
+pub struct Text {
+    raster: Rc<Rasterized>,
     position: Vec2,
     anchor: Anchor,
+    color: Color,
 }
 
-impl<'a> Label<'a> {
-    /// A label showing `image`, centred on the origin until it is moved.
+impl Text {
+    /// Renders `text` at `size` pixels with `font`, centred on the origin until
+    /// it is moved.
     ///
-    /// The image is borrowed rather than owned: `sdl3`'s surfaces are not
-    /// `Clone`, and a caller that already has the picture should not have to
-    /// hand it over to say where it goes.
-    pub fn new(image: &'a Image) -> Self {
-        Label {
-            image,
+    /// The colour defaults to white; use [`color`](Self::color) to tint it.
+    pub fn new(font: &Font, text: impl AsRef<str>, size: f32) -> Self {
+        Text {
+            raster: Rc::new(font.rasterize(text.as_ref(), size)),
             position: Vec2::ZERO,
             anchor: Anchor::default(),
+            color: Color::WHITE,
         }
     }
 
@@ -116,9 +331,16 @@ impl<'a> Label<'a> {
         self
     }
 
+    /// Tints the text. The glyphs themselves are rendered white, so changing
+    /// the colour does not rasterize the font again.
+    pub fn color(mut self, color: Color) -> Self {
+        self.color = color;
+        self
+    }
+
     /// Width and height of the text, in pixels.
     pub fn size(&self) -> (u32, u32) {
-        self.image.size()
+        (self.raster.width, self.raster.height)
     }
 
     /// The area the text covers, in screen pixels.
@@ -129,106 +351,60 @@ impl<'a> Label<'a> {
 
     /// Draws the text at its position.
     ///
-    /// The image is uploaded to the GPU on every call, so this costs a texture
-    /// upload per frame -- the same trade [`Draw::fill_textured_object`] makes.
+    /// The pixels are uploaded to the GPU on every call, so this costs a
+    /// texture upload per frame -- the same trade
+    /// [`Draw::fill_textured_object`](crate::Draw::fill_textured_object) makes.
     pub fn draw(&self, d: &mut Draw<'_>) -> Result<(), Error> {
-        let rect = self.rect();
-
-        d.screen_space(|d| {
-            d.fill_textured_object(
-                &Object::from_xywh(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0, rect.w, rect.h),
-                self.image,
-            )
-        })
-    }
-}
-
-/// Rendered strings, remembered by their text.
-///
-/// A frame loop draws the same captions sixty times a second and re-renders
-/// the font for every one of them, which is work SDL3_ttf has already done.
-/// This keeps the results in a [`HashMap`] keyed by the string itself, so a
-/// caption that did not change is not rendered again.
-///
-/// The rendering comes in as a closure, which is what keeps fonts out of this
-/// crate: the cache stores [`Image`]s and never sees a font, a `Surface` or
-/// SDL3_ttf.
-///
-/// ```no_run
-/// # fn main() -> Result<(), frglib::Error> {
-/// use frglib::TextCache;
-///
-/// // However the caller renders text: SDL3_ttf, ab_glyph, anything at all.
-/// // The cache only ever sees the resulting `Image`.
-/// # fn render(text: &str) -> Result<frglib::Image, frglib::Error> {
-/// #     let _ = text;
-/// #     frglib::Image::from_file("score.png")
-/// # }
-/// let mut cache = TextCache::new(render);
-///
-/// // Before the frame, and all at once: the cache has to be filled while
-/// // nothing else holds a reference to it.
-/// cache.keep("Очки: 120")?;
-///
-/// // ...inside the frame closure:
-/// // let score = cache.get("Очки: 120");
-/// # Ok(())
-/// # }
-/// ```
-pub struct TextCache<R> {
-    images: HashMap<String, Image>,
-    render: R,
-}
-
-impl<R, E> TextCache<R>
-where
-    R: FnMut(&str) -> Result<Image, E>,
-{
-    /// A cache that renders through `render`.
-    pub fn new(render: R) -> Self {
-        TextCache {
-            images: HashMap::new(),
-            render,
-        }
-    }
-
-    /// Renders `text` unless it is already in the cache.
-    ///
-    /// Two calls, because of how borrows work: several strings have to be in
-    /// the cache before the frame starts, and holding several references to
-    /// them at once is only possible from shared borrows. So this one takes
-    /// the cache mutably and returns nothing, and [`get`](Self::get) takes it
-    /// shared and hands back the picture.
-    pub fn keep(&mut self, text: &str) -> Result<(), E> {
-        if self.images.contains_key(text) {
+        if self.raster.width == 0 || self.raster.height == 0 {
             return Ok(());
         }
 
-        let image = (self.render)(text)?;
-        self.images.insert(text.to_string(), image);
-        Ok(())
+        let rect = self.rect();
+        let object = Object::from_xywh(
+            rect.x + rect.w / 2.0,
+            rect.y + rect.h / 2.0,
+            rect.w,
+            rect.h,
+        );
+
+        d.screen_space(|d| {
+            d.fill_text_pixels(
+                &object,
+                (self.raster.width, self.raster.height),
+                &self.raster.pixels,
+                self.color,
+            )
+        })
     }
 
-    /// The picture `text` was rendered to.
+    /// Draws the text centred on `(cx, cy)`, ignoring its own position.
     ///
-    /// # Panics
-    ///
-    /// Panics if [`keep`](Self::keep) has not been called for this text. The
-    /// cache is filled ahead of the frame precisely so that the frame itself
-    /// needs no `Result`, and a missing string there is a programming error
-    /// rather than something to recover from.
-    pub fn get(&self, text: &str) -> &Image {
-        self.images
-            .get(text)
-            .unwrap_or_else(|| panic!("TextCache: {text:?} was never kept"))
-    }
+    /// Used by widgets that place their caption themselves, such as
+    /// [`Button`](crate::Button). Coordinates are screen ones; the caller is
+    /// expected to have taken the camera off already.
+    pub(crate) fn draw_centered(
+        &self,
+        d: &mut Draw<'_>,
+        cx: f32,
+        cy: f32,
+    ) -> Result<(), Error> {
+        if self.raster.width == 0 || self.raster.height == 0 {
+            return Ok(());
+        }
 
-    /// Forgets every rendered string.
-    ///
-    /// A cache of every score a counter has ever shown grows without bound;
-    /// this is how a caller that wants a fresh start gets one.
-    pub fn clear(&mut self) {
-        self.images.clear();
+        let object = Object::from_xywh(
+            cx,
+            cy,
+            self.raster.width as f32,
+            self.raster.height as f32,
+        );
+
+        d.fill_text_pixels(
+            &object,
+            (self.raster.width, self.raster.height),
+            &self.raster.pixels,
+            self.color,
+        )
     }
 }
 
@@ -238,6 +414,14 @@ mod tests {
 
     /// A text of a known size, so placement can be checked against numbers.
     const SIZE: (f32, f32) = (100.0, 40.0);
+
+    /// The same font the examples use. Tests are the only place the library
+    /// reaches into `examples/`, and `cfg(test)` keeps it out of the shipped
+    /// build.
+    fn font() -> Font {
+        Font::from_bytes(include_bytes!("../../examples/ui/assets/font.otf").to_vec())
+            .expect("the example font should parse")
+    }
 
     /// Where `(x, y)` puts a `SIZE` text under each anchor, worked out by hand.
     #[test]
@@ -280,7 +464,6 @@ mod tests {
         ] {
             let rect = place(anchor, position, SIZE);
 
-            // The point the anchor names, read back out of the box.
             let got = match anchor {
                 Anchor::Center => (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0),
                 Anchor::TopLeft => (rect.x, rect.y),
@@ -297,12 +480,66 @@ mod tests {
         }
     }
 
-    /// A label is the size of its image, wherever it is put.
+    /// A text is the size of its pixels, wherever it is put.
     #[test]
     fn the_box_keeps_the_texts_own_size() {
         for anchor in [Anchor::Center, Anchor::TopLeft, Anchor::BottomRight] {
             let rect = place(anchor, Vec2::ZERO, SIZE);
             assert_eq!((rect.w, rect.h), SIZE);
         }
+    }
+
+    #[test]
+    fn rendering_a_string_makes_pixels() {
+        let text = Text::new(&font(), "Hello", 32.0);
+        let (w, h) = text.size();
+
+        assert!(w > 0, "rendered text should have width");
+        assert!(h > 0, "rendered text should have height");
+        assert_eq!(w, text.rect().w as u32);
+        assert_eq!(h, text.rect().h as u32);
+    }
+
+    #[test]
+    fn cyrillic_is_rendered_too() {
+        let text = Text::new(&font(), "Очки: 120", 28.0);
+        let (w, h) = text.size();
+
+        assert!(w > 0);
+        assert!(h > 0);
+    }
+
+    #[test]
+    fn an_empty_string_has_no_pixels() {
+        let text = Text::new(&font(), "", 24.0);
+
+        assert_eq!(text.size(), (0, 0));
+    }
+
+    #[test]
+    fn a_second_line_makes_the_block_taller() {
+        let font = font();
+        let one = Text::new(&font, "Hi", 24.0);
+        let two = Text::new(&font, "Hi\nHo", 24.0);
+
+        assert!(two.size().1 > one.size().1);
+    }
+
+    #[test]
+    fn cloning_keeps_the_rendered_size_and_can_be_moved() {
+        let text = Text::new(&font(), "Hello", 24.0);
+        let moved = text.clone().at(100.0, 50.0);
+
+        assert_eq!(text.size(), moved.size());
+        assert_eq!(moved.rect().x, 100.0 - moved.rect().w / 2.0);
+    }
+
+    #[test]
+    fn colour_does_not_change_the_size() {
+        let font = font();
+        let white = Text::new(&font, "Hello", 24.0);
+        let red = Text::new(&font, "Hello", 24.0).color(Color::RED);
+
+        assert_eq!(white.size(), red.size());
     }
 }

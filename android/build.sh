@@ -11,7 +11,7 @@
 # The script does four things, in order:
 #   1. locates the Android SDK/NDK and writes android/local.properties;
 #   2. runs `cargo ndk` for the requested ABIs;
-#   3. copies libmain.so, libSDL3.so and libSDL3_ttf.so into jniLibs/<abi>/;
+#   3. copies libmain.so and libSDL3.so into jniLibs/<abi>/;
 #   4. copies assets and invokes Gradle.
 #
 # Environment overrides: ANDROID_HOME, ANDROID_NDK_HOME, GRADLE_TASK.
@@ -243,17 +243,14 @@ popd >/dev/null
 
 # --- Shared SDL libraries ------------------------------------------------
 
-# sdl3-sys builds libSDL3.so next to the Rust artifacts, and sdl3-ttf-sys does
-# the same for libSDL3_ttf.so. cargo-ndk only copies the crate's own cdylib, so
-# the SDL libraries have to be picked up by hand.
+# sdl3-sys builds libSDL3.so next to the Rust artifacts. cargo-ndk only copies
+# the crate's own cdylib, so the SDL library has to be picked up by hand.
 for triple in "${TRIPLES[@]}"; do
     abi="$(triple_to_abi "$triple")"
     out="$CARGO_TARGET_DIR/$triple/$PROFILE"
-    for lib in libSDL3.so libSDL3_ttf.so; do
-        if [[ -f "$out/$lib" ]]; then
-            cp -f "$out/$lib" "$JNI_DIR/$abi/"
-        fi
-    done
+    if [[ -f "$out/libSDL3.so" ]]; then
+        cp -f "$out/libSDL3.so" "$JNI_DIR/$abi/"
+    fi
     if [[ ! -f "$JNI_DIR/$abi/libSDL3.so" ]]; then
         echo "warning: $out/libSDL3.so was not produced; SDL3 may be linked statically or missing" >&2
     fi

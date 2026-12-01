@@ -35,7 +35,7 @@ cached-textures = ["sdl3/unsafe_textures"]
 # A second window flavour that hands the frame to `wgpu` instead of
 # `SDL_Renderer`. Opt-in: it pulls in a full GPU stack and the GPU API leaks
 # through `frglib::gpu`, so a default build stays as light as it was.
-wgpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck", "dep:glam", "dep:fontdue", "dep:gltf"]
+wgpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck", "dep:glam", "dep:gltf"]
 
 [dependencies.sdl3]
 version = "0.20"
@@ -68,12 +68,11 @@ features = ["derive"]
 version = "0.34"
 optional = true
 
-# Parses TTF/OTF and rasterizes glyphs for `Renderer2D`. Pure Rust, so the GPU
-# window flavour does not need SDL3_ttf just to draw a caption. Optional for
-# the same reason the rest of the GPU stack is: a plain `Window` never needs it.
+# Parses TTF/OTF and rasterizes glyphs. Pure Rust, so neither the SDL window
+# flavour nor the GPU one needs SDL3_ttf just to draw a caption. It is an
+# ordinary dependency because `Font` and `Text` are part of the default API.
 [dependencies.fontdue]
 version = "0.9"
-optional = true
 
 # glTF 2.0 models: JSON/GLB parsing, external buffers and embedded images.
 # `import` pulls in base64, `image` and `urlencoding`, so `GltfModel` can open
@@ -86,17 +85,16 @@ optional = true
 default-features = false
 features = ["import", "utils", "KHR_materials_unlit", "KHR_texture_transform"]
 
-# Только для примеров, и в публикуемый пакет не попадает: так библиотека не
-# тянет за собой SDL3_ttf, а пример с текстом всё равно может им
-# воспользоваться.
+# Только для примеров, и в публикуемый пакет не попадает. Шрифты теперь
+# разбирает сам `frglib` через `fontdue`, поэтому SDL3_ttf здесь больше не
+# нужен.
 #
-# `build-from-source-static` нужен потому, что SDL3_ttf в системе обычно не
-# установлен. Он же пересобирает и сам SDL3, так что первая сборка примера с
-# текстом занимает около минуты — плата за то, что у пользователя крейта этой
-# зависимости нет.
+# `build-from-source-static` собирает SDL3 из исходников, чтобы примеры
+# запускались и там, где системного SDL3 нет. Первая такая сборка занимает
+# около минуты.
 [dev-dependencies.sdl3]
 version = "0.20"
-features = ["ttf", "build-from-source-static"]
+features = ["build-from-source-static"]
 
 # Cargo discovers examples only as `examples/*.rs` and `examples/*/main.rs` --
 # one level deep. The ones here sit a level deeper (`basic/*.rs`), next to their

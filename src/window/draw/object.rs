@@ -165,6 +165,43 @@ impl<'a> Draw<'a> {
         self.copy_object(obj, &texture)
     }
 
+    /// Draws raw RGBA pixels as the box `obj` covers, tinted by `color`.
+    ///
+    /// This is the path [`Text`](crate::Text) uses: the glyphs are rasterized
+    /// into a CPU buffer, uploaded as one streaming texture and drawn like any
+    /// other picture. White pixels plus coverage in alpha mean the same buffer
+    /// can be tinted without being rasterized again.
+    ///
+    /// `size` is `(width, height)` in pixels and `rgba` must hold
+    /// `width * height * 4` bytes in R, G, B, A order.
+    pub(crate) fn fill_text_pixels(
+        &mut self,
+        obj: &Object,
+        size: (u32, u32),
+        rgba: &[u8],
+        color: Color,
+    ) -> Result<(), Error> {
+        let (width, height) = size;
+
+        if width == 0 || height == 0 {
+            return Ok(());
+        }
+
+        let creator = self.canvas.texture_creator();
+        let mut texture = creator.create_texture_streaming(
+            Some(sdl3::pixels::PixelFormat::RGBA32),
+            width,
+            height,
+        )?;
+
+        texture.update(None, rgba, width as usize * 4)?;
+        texture.set_color_mod(color.r, color.g, color.b);
+        texture.set_alpha_mod(color.a);
+        texture.set_scale_mode(self.scale);
+
+        self.copy_object(obj, &texture)
+    }
+
     /// [`fill_textured_object`](Self::fill_textured_object) with a texture
     /// uploaded once by [`Window::upload`](crate::Window::upload).
     ///

@@ -1,8 +1,6 @@
 //! Данные и карточка выбранного тела.
 
-use std::error::Error;
-
-use frglib::{Anchor, Color, Draw, Label};
+use frglib::{Anchor, Color, Draw};
 
 use super::{draw_panel, draw_separator, Ui};
 use crate::bodies::{Moon, Planet};
@@ -101,22 +99,6 @@ pub fn sun_info() -> BodyInfo {
 }
 
 impl Ui<'_> {
-    /// Готовит карточку выбранного тела к отрисовке в этом кадре.
-    pub fn keep_info(&mut self, info: &BodyInfo) -> Result<(), Box<dyn Error>> {
-        self.title.keep(info.name)?;
-        self.dim.keep(info.kind())?;
-
-        for (key, value) in info.rows() {
-            self.dim.keep(key)?;
-            self.value.keep(&value)?;
-        }
-
-        self.dim.keep(FOOTER_IDLE)?;
-        self.dim.keep(FOOTER_FOLLOW)?;
-
-        Ok(())
-    }
-
     /// Панель с информацией о выбранном теле в левом верхнем углу.
     pub fn draw_info_card(
         &self,
@@ -132,8 +114,8 @@ impl Ui<'_> {
             FOOTER_IDLE
         };
 
-        let title_height = self.title.get(info.name).size().1 as f32;
-        let footer_height = self.dim.get(footer_text).size().1 as f32;
+        let title_height = self.title.text(info.name).size().1 as f32;
+        let footer_height = self.dim.text(footer_text).size().1 as f32;
 
         let origin = self.size(INFO_PANEL_ORIGIN);
         let panel_width = self.px(INFO_PANEL_WIDTH);
@@ -159,14 +141,16 @@ impl Ui<'_> {
         d.screen_space(|d| {
             draw_panel(d, x, y, panel_width, height, Some(info.accent()), scale)?;
 
-            Label::new(self.title.get(info.name))
+            self.title
+                .text(info.name)
                 .at(content_x, title_y)
                 .anchored(Anchor::TopLeft)
                 .draw(d)?;
 
             // Тип тела прижат к нижнему краю заголовка -- так он читается
             // как подпись, а не как вторая строка названия.
-            Label::new(self.dim.get(info.kind()))
+            self.dim
+                .text(info.kind())
                 .at(content_right, title_y + title_height)
                 .anchored(Anchor::BottomRight)
                 .draw(d)?;
@@ -176,12 +160,14 @@ impl Ui<'_> {
             for (index, (key, value)) in rows.iter().enumerate() {
                 let row_y = rows_y + index as f32 * row_height;
 
-                Label::new(self.dim.get(key))
+                self.dim
+                    .text(key)
                     .at(content_x, row_y)
                     .anchored(Anchor::TopLeft)
                     .draw(d)?;
 
-                Label::new(self.value.get(value))
+                self.value
+                    .text(value)
                     .at(content_right, row_y)
                     .anchored(Anchor::TopRight)
                     .draw(d)?;
@@ -189,7 +175,8 @@ impl Ui<'_> {
 
             draw_separator(d, content_x, separator_2, content_right - content_x, scale)?;
 
-            Label::new(self.dim.get(footer_text))
+            self.dim
+                .text(footer_text)
                 .at(content_x, footer_y)
                 .anchored(Anchor::TopLeft)
                 .draw(d)?;

@@ -79,5 +79,5 @@ pub use noise::Perlin;
 pub use particles::{Emitter, Particle, ParticleShape, ParticleSystem};
 pub use tilemap::{MapError, TileMap};
 pub use timing::FrameClock;
-pub use ui::{Anchor, Button, ButtonState, Label, Slider, SliderState, TextCache};
+pub use ui::{Anchor, Button, ButtonState, Font, Slider, SliderState, Text};
 pub use window::{Draw, Error, Window, WindowBuilder};

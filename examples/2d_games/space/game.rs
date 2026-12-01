@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use frglib::{Camera, Event, FrameClock, Keycode, MouseButton, Vec2, Window};
 
-use crate::assets::{font_path, load_solar_system};
+use crate::assets::{load_font, load_solar_system};
 use crate::bodies::{
     get_asteroid_belt, get_kuiper_belt, get_orte_belt, get_stars, Planet, PlanetPose, SystemPose,
 };
@@ -81,12 +81,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let tap_slop = TAP_SLOP * scale;
     let double_radius = DOUBLE_CLICK_RADIUS * scale * if touch_input { 1.5 } else { 1.0 };
 
-    // Шрифты: крупный для карточки, помельче для HUD и подписей.
-    let ttf = sdl3::ttf::init()?;
-    let font = ttf.load_font(font_path(), FONT_TITLE * scale)?;
-    let small_font = ttf.load_font(font_path(), FONT_HUD * scale)?;
+    // Один шрифт на всё: кегль задаётся у каждой строки, поэтому крупный
+    // заголовок карточки и мелкий HUD -- это один и тот же разобранный файл.
+    let font = load_font()?;
 
-    let mut ui = Ui::new(font, small_font, scale);
+    let ui = Ui::new(&font, scale);
 
     let mut clock = FrameClock::new(60.0);
     let mut elapsed = 0.0f32;
@@ -132,10 +131,6 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 
     // Солнце и все орбиты живут в начале координат.
     let center = Vec2::ZERO;
-
-    // Имена тел и подсказка по управлению не меняются: кэшируем один раз.
-    ui.keep_body_names(&planets)?;
-    ui.keep_controls()?;
 
     loop {
         let dt = clock.dt();
@@ -508,12 +503,6 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             )
         });
 
-        // Тексты панелей. HUD-строки меняются редко, поэтому кэш не растёт:
-        // вариантов ограниченное число.
-        if let Some(info) = &selected {
-            ui.keep_info(info)?;
-        }
-
         let hud_state = HudState {
             paused,
             speed: TIME_SPEEDS[speed_index],
@@ -525,7 +514,6 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             fps,
         };
         let hud_texts = hud_state.texts();
-        ui.keep_hud(&hud_texts)?;
 
         let name_labels = collect_name_labels(
             &planets,

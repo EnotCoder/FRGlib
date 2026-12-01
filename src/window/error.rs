@@ -18,6 +18,12 @@ pub enum Error {
     Renderer(sdl3::IntegerOrSdlError),
     /// A texture could not be created from an image.
     Texture(sdl3::render::TextureValueError),
+    /// Pixels could not be uploaded into an existing texture.
+    UpdateTexture(sdl3::render::UpdateTextureError),
+    /// The font file could not be read.
+    Io(std::io::Error),
+    /// The font parser rejected the data.
+    Font(String),
     /// The index list did not describe a whole number of triangles.
     ///
     /// Every three consecutive indices make one triangle, so the count has to
@@ -37,6 +43,9 @@ impl fmt::Display for Error {
             Error::WindowBuild(err) => write!(f, "could not create the window: {err}"),
             Error::Renderer(err) => write!(f, "could not create the renderer: {err}"),
             Error::Texture(err) => write!(f, "could not create the texture: {err}"),
+            Error::UpdateTexture(err) => write!(f, "could not update the texture: {err}"),
+            Error::Io(err) => write!(f, "could not read the font: {err}"),
+            Error::Font(message) => write!(f, "could not parse the font: {message}"),
             Error::IndicesNotTriples { count } => write!(
                 f,
                 "{count} indices do not make a whole number of triangles, expected a multiple of 3"
@@ -56,9 +65,13 @@ impl StdError for Error {
             Error::WindowBuild(err) => Some(err),
             Error::Renderer(err) => Some(err),
             Error::Texture(err) => Some(err),
-            // The two polygon failures are our own checks, with no error from
-            // underneath to point at.
-            Error::IndicesNotTriples { .. } | Error::IndexOutOfBounds { .. } => None,
+            Error::UpdateTexture(err) => Some(err),
+            Error::Io(err) => Some(err),
+            // The polygon failures and the font parse message are our own, with
+            // no error from underneath to point at.
+            Error::Font(_)
+            | Error::IndicesNotTriples { .. }
+            | Error::IndexOutOfBounds { .. } => None,
         }
     }
 }
@@ -88,5 +101,12 @@ impl From<sdl3::IntegerOrSdlError> for Error {
 impl From<sdl3::render::TextureValueError> for Error {
     fn from(err: sdl3::render::TextureValueError) -> Self {
         Error::Texture(err)
+    }
+}
+
+/// Same for `Texture::update`.
+impl From<sdl3::render::UpdateTextureError> for Error {
+    fn from(err: sdl3::render::UpdateTextureError) -> Self {
+        Error::UpdateTexture(err)
     }
 }

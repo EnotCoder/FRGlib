@@ -1,22 +1,17 @@
-//! Текст в окне: рисует SDL3_ttf, показывает frglib.
+//! Текст в окне: шрифт разбирает и рисует сама библиотека.
 //!
-//! Ни в библиотеке, ни в ассетах шрифт не нужен -- он лежит рядом, в
-//! `assets/font.otf`, и грузится самим примером. Всё, что делает frglib, --
-//! это [`Image::from_surface`]: обёртка поверхности, которую собрал кто-то
-//! другой. А [`Label`] просто ставит готовую картинку на экран, поэтому не
-//! приходится каждый раз руками распаковывать размер и собирать `Object`.
+//! SDL3_ttf здесь больше не нужен: [`Font`] читает OTF через `fontdue`, а
+//! [`Text::new`] одной функцией делает из строки готовый объект с пикселями.
+//! Ни `Image`, ни ручной сборки `Object` -- текст сам знает свой размер и умеет
+//! ставить себя на экран через [`Anchor`].
 //!
-//! Поэтому в `Cargo.toml` у этой библиотеки нет ни SDL3_ttf, ни `ab_glyph`, ни
-//! `rusttype`. Тот, кому текст не нужен, не получает и тех двадцати шести
-//! тысяч строк разбора шрифтов. А кому нужен -- подключает любой растеризатор
-//! сам: тут SDL3_ttf, но `ab_glyph` или `rusttype` подошли бы так же, надо
-//! только вернуть `Surface`.
+//! Шрифт лежит рядом, в `assets/font.otf`, и грузится один раз при запуске.
 //!
 //! Запуск: `cargo run --example ui-text`
 
 use std::path::PathBuf;
 
-use frglib::{Color, FrameClock, Image, Label, Window};
+use frglib::{Color, Font, FrameClock, Text, Window};
 
 fn asset(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -25,13 +20,11 @@ fn asset(name: &str) -> PathBuf {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // SDL3_ttf подключён только здесь: в библиотеке его нет.
-    let ttf = sdl3::ttf::init()?;
-    let font = ttf.load_font(asset("font.otf"), 48.0)?;
+    let font = Font::from_file(asset("font.otf"))?;
 
-    // Текст собирается в поверхность один раз: строка не меняется, а заново
-    // разбирать контуры шрифта каждый кадр незачем.
-    let hello = Image::from_surface(font.render("Hello, world!").solid((236, 240, 248, 255))?);
+    // Одна функция -- готовый объект текста. Шрифт и строка больше нигде не
+    // нужны, а цвет применяется при рисовании, не при растеризации.
+    let hello = Text::new(&font, "Hello, world!", 48.0).color(Color::rgb(236, 240, 248));
 
     let mut window = Window::builder("frglib ui — текст")
         .size(720, 320)
@@ -51,9 +44,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         // Центр считается от настоящего размера окна каждый кадр: WM в
         // tiled-режиме отдаёт окну не те 720x320, что запрошены, и текст,
-        // привязанный к стартовому размеру, уехал бы за край.
+        // привязанный к стартовому размеру, уехал бы за край. Клон дешёвый:
+        // пиксели общие, меняются только позиция и якорь.
         let (vw, vh) = window.size();
-        let label = Label::new(&hello).at(vw as f32 / 2.0, vh as f32 / 2.0);
+        let label = hello.clone().at(vw as f32 / 2.0, vh as f32 / 2.0);
 
         window.frame_with(|d| label.draw(d))?;
 

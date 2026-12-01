@@ -1,8 +1,6 @@
 //! Строки HUD и панель в правом верхнем углу.
 
-use std::error::Error;
-
-use frglib::{Anchor, Draw, Label, Vec2};
+use frglib::{Anchor, Draw, Vec2};
 
 use super::{draw_panel, draw_separator, Ui};
 use crate::consts::{
@@ -66,28 +64,6 @@ impl HudState {
 }
 
 impl Ui<'_> {
-    /// Готовит строки HUD. Вызывать до `frame_with`.
-    pub fn keep_hud(&mut self, texts: &HudTexts) -> Result<(), Box<dyn Error>> {
-        self.value.keep(&texts.speed)?;
-        self.value.keep(&texts.zoom)?;
-        self.value.keep(&texts.fps)?;
-
-        self.accent.keep(HEADER)?;
-        self.dim.keep(SPEED_LABEL)?;
-        self.dim.keep(FPS_LABEL)?;
-        self.dim.keep(ZOOM_LABEL)?;
-        self.good.keep(ON)?;
-        self.dim.keep(OFF)?;
-        self.good.keep(RUNNING)?;
-        self.warn.keep(PAUSED)?;
-
-        for label in [ORBITS_LABEL, BELTS_LABEL, LABELS_LABEL, MOONS_LABEL] {
-            self.dim.keep(label)?;
-        }
-
-        Ok(())
-    }
-
     /// Рисует панель состояния в правом верхнем углу.
     pub fn draw_hud(
         &self,
@@ -107,9 +83,9 @@ impl Ui<'_> {
         let right = x + width - text_x;
 
         let status = if texts.paused {
-            self.warn.get(PAUSED)
+            self.warn.text(PAUSED)
         } else {
-            self.good.get(RUNNING)
+            self.good.text(RUNNING)
         };
 
         let toggles = [
@@ -122,12 +98,13 @@ impl Ui<'_> {
         d.screen_space(|d| {
             draw_panel(d, x, y, width, height, Some(PANEL_ACCENT), scale)?;
 
-            Label::new(self.accent.get(HEADER))
+            self.accent
+                .text(HEADER)
                 .at(x + text_x, y + self.px(HUD_HEADER_Y))
                 .anchored(Anchor::TopLeft)
                 .draw(d)?;
 
-            Label::new(status)
+            status
                 .at(right, y + self.px(HUD_HEADER_Y))
                 .anchored(Anchor::TopRight)
                 .draw(d)?;
@@ -140,12 +117,14 @@ impl Ui<'_> {
                 scale,
             )?;
 
-            Label::new(self.dim.get(SPEED_LABEL))
+            self.dim
+                .text(SPEED_LABEL)
                 .at(x + text_x, y + self.px(HUD_SPEED_Y))
                 .anchored(Anchor::TopLeft)
                 .draw(d)?;
 
-            Label::new(self.value.get(&texts.speed))
+            self.value
+                .text(&texts.speed)
                 .at(right, y + self.px(HUD_SPEED_Y))
                 .anchored(Anchor::TopRight)
                 .draw(d)?;
@@ -162,18 +141,19 @@ impl Ui<'_> {
             for (index, (label, enabled)) in toggles.iter().enumerate() {
                 let row_y = y + self.px(HUD_TOGGLES_Y) + index as f32 * row_height;
 
-                Label::new(self.dim.get(label))
+                self.dim
+                    .text(label)
                     .at(x + text_x, row_y)
                     .anchored(Anchor::TopLeft)
                     .draw(d)?;
 
                 let state = if *enabled {
-                    self.good.get(ON)
+                    self.good.text(ON)
                 } else {
-                    self.dim.get(OFF)
+                    self.dim.text(OFF)
                 };
 
-                Label::new(state)
+                state
                     .at(right, row_y)
                     .anchored(Anchor::TopRight)
                     .draw(d)?;
