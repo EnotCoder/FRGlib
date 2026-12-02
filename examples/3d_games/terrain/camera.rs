@@ -73,7 +73,9 @@ impl FlyCamera {
                 }
                 self.last_mouse = Vec2::new(*x, *y);
             }
-            Event::MouseButtonDown { button: key, x, y, .. } => {
+            Event::MouseButtonDown {
+                button: key, x, y, ..
+            } => {
                 let over_button = button.contains(*x, *y);
                 if *key == MouseButton::Right || (*key == MouseButton::Left && !over_button) {
                     self.dragging = true;

@@ -119,9 +119,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             name(quit.state())
         );
 
-        let note_text = Text::new(&font, note, 24.0)
-            .color(white)
-            .at(vw / 2.0, 60.0);
+        let note_text = Text::new(&font, note, 24.0).color(white).at(vw / 2.0, 60.0);
         let line_text = Text::new(&font, &line, 20.0)
             .color(Color::rgb(150, 162, 190))
             .at(vw / 2.0, vh - 50.0);

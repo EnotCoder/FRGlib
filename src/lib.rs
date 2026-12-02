@@ -68,11 +68,17 @@ pub use gpu::{
     GltfAnimationProperty, GltfError, GltfImage, GltfInstance, GltfInterpolation, GltfMaterial,
     GltfModel, GltfNode, GltfPrimitive, GltfSkin, Gpu, GpuGltfModel, GpuGltfPrimitive, GpuMesh,
     GpuTexture, Light, LightKind, Material, Mesh, ObjError, Renderer2D, Renderer3D, Skybox,
-    TextAlign, Texture, Vertex, WgpuWindow, WgpuWindowBuilder, MAX_JOINTS, MAX_LIGHTS,
-    SKYBOX_FACES,
+    TextAlign, Vertex, WgpuWindow, WgpuWindowBuilder, MAX_JOINTS, MAX_LIGHTS, SKYBOX_FACES,
 };
+// `wgpu` and `cached-textures` each have a public `Texture`. When both are on,
+// the GPU one is reachable as `frglib::gpu::Texture`; the root name belongs to
+// the cached SDL handle, since that is the one `Window::upload` returns.
+#[cfg(all(feature = "wgpu", not(feature = "cached-textures")))]
+pub use gpu::Texture;
 #[cfg(feature = "cached-textures")]
-pub use graphics::{Animation, Texture};
+pub use graphics::Animation;
+#[cfg(feature = "cached-textures")]
+pub use graphics::Texture;
 pub use graphics::{Camera, Color, Image, Object};
 pub use math::{cos, lerp, sin, Ease, Lerp, Mat3, Rect, Vec2};
 pub use noise::Perlin;

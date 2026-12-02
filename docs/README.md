@@ -22,7 +22,7 @@ FRGLib — небольшая 2D-библиотека поверх SDL3: окн�
 | [03-graphics.md](03-graphics.md) | `Color`, `Image`, `Object`, `Camera`, `Texture`, `Animation` |
 | [04-math.md](04-math.md) | `Vec2`, `Rect`, `Mat3`, `Ease`, `Lerp`, `sin`/`cos` |
 | [05-events-and-timing.md](05-events-and-timing.md) | `Event`, трансляция событий SDL, `FrameClock` |
-| [06-ui.md](06-ui.md) | `Label`, `Anchor`, `TextCache`, `Button`, `Slider` |
+| [06-ui.md](06-ui.md) | `Font`, `Text`, `Anchor`, `Button`, `Slider` |
 | [07-tilemap.md](07-tilemap.md) | `TileMap<T>`, `MapError`, видимость, отрисовка тайлов |
 | [08-examples.md](08-examples.md) | Каталог примеров и ассетов |
 | [09-build-and-dev.md](09-build-and-dev.md) | Сборка, фичи, тесты, правила разработки, известные особенности |
@@ -142,12 +142,12 @@ FRGLib/
 
 | Модуль / файл | Назначение | Ключевые типы |
 |---|---|---|
-| `src/lib.rs` | Собирает модули и делает удобные реэкспорты | `Window`, `Draw`, `Event`, `Color`, `Object`, `Camera`, `Rect`, `Vec2`, `TileMap`, `Button`, `Slider`, `Label` |
+| `src/lib.rs` | Собирает модули и делает удобные реэкспорты | `Window`, `Draw`, `Event`, `Color`, `Object`, `Camera`, `Rect`, `Vec2`, `TileMap`, `Button`, `Slider`, `Font`, `Text` |
 | `src/window/` | Всё, что связано с окном и рендерером SDL | `Window`, `WindowBuilder`, `Draw`, `Error` |
 | `src/window/draw/` | Публичный API рисования и его геометрия | методы `Draw::fill_*`, `Draw::draw_*` |
 | `src/graphics/` | Данные, которые попадают на экран | `Color`, `Image`, `Object`, `Camera`, `Texture`, `Animation` |
 | `src/math/` | 2D-математика и интерполяция | `Vec2`, `Rect`, `Mat3`, `Ease`, `Lerp` |
-| `src/ui/` | Виджеты и размещение готового текста | `Button`, `Slider`, `Label`, `Anchor`, `TextCache` |
+| `src/ui/` | Текст и виджеты интерфейса | `Font`, `Text`, `Anchor`, `Button`, `Slider` |
 | `src/tilemap/` | Сетка клеток, координаты, видимость | `TileMap<T>`, `MapError` |
 | `src/event.rs` | Своё перечисление событий вместо SDL-типа | `Event` |
 | `src/timing.rs` | Держит цикл на заданной частоте | `FrameClock` |
@@ -159,11 +159,9 @@ FRGLib/
    `Object` — собственные типы, чтобы обновление `sdl3` не ломало API
    библиотеки. Исключения: `Image::from_surface` (принимает `sdl3::surface::Surface`)
    и реэкспорт `Keycode`, `Mod`, `MouseButton`, `MouseWheelDirection`.
-2. **Шрифтов в SDL-слое нет.** Текст рисует вызывающий код (например,
-   SDL3_ttf), а `frglib` только принимает готовую `Image`. Поэтому `Button` и
-   `Label` работают с картинками, а не со строками. Исключение — опциональный
-   `wgpu`-слой: там `Renderer2D` сам разбирает TTF/OTF через `fontdue`, потому
-   что SDL-рендерера в этом окне нет.
+2. **Текст рисует сама библиотека.** `Font` разбирает TTF/OTF через `fontdue`,
+   `Text` растеризует строку и отдаёт готовые пиксели. SDL3_ttf не нужен ни
+   SDL-окну, ни `wgpu`-слою: `Renderer2D` в GPU-окне использует тот же подход.
 3. **Значение клетки тайлмапа — дело игры.** `TileMap<T>` не требует от `T`
    ни `Copy`, ни трейтов: библиотека знает, где клетка, но не что она значит.
 4. **Дорогие текстуры — опционально.** По умолчанию `Image` заливается на GPU
@@ -171,7 +169,7 @@ FRGLib/
    рисовать по дешёвому индексу (`Texture`).
 5. **Ошибки — значения, а не паника.** Там, где SDL позволяет, методы
    возвращают `Result`. Паники остаются только в местах, где сам `sdl3`
-   паникует, и в `TextCache::get` при обращении к незакешированной строке.
+   паникует.
 6. **Vulkan — через `wgpu`, и по желанию.** `WindowBuilder::vulkan(true)`
    ставит флаг окна, а `Window::vulkan_instance_extensions()` отдаёт
    расширения, но собственного Vulkan-рендерера у SDL-окна нет. Современный

@@ -54,10 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Vec3::new(-0.55, -0.28, 0.78),
             Color::rgba(255, 238, 210, 255),
         ),
-        Light::directional(
-            Vec3::new(0.45, -0.7, -0.5),
-            Color::rgba(124, 162, 220, 78),
-        ),
+        Light::directional(Vec3::new(0.45, -0.7, -0.5), Color::rgba(124, 162, 220, 78)),
     ]);
     scene.set_ambient(Color::rgb(64, 78, 100));
 

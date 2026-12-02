@@ -47,8 +47,7 @@ fn main() -> Result<(), frglib::Error> {
                     ..
                 } => return Ok(()),
                 Event::KeyDown {
-                    key: Keycode::Left,
-                    ..
+                    key: Keycode::Left, ..
                 } => {
                     frequency = (frequency / 1.1).max(0.001);
                     changed = true;
@@ -68,8 +67,7 @@ fn main() -> Result<(), frglib::Error> {
                     changed = true;
                 }
                 Event::KeyDown {
-                    key: Keycode::Down,
-                    ..
+                    key: Keycode::Down, ..
                 } => {
                     seed = seed.wrapping_sub(1);
                     noise = Perlin::new(seed);

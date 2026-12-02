@@ -45,7 +45,8 @@ impl Ui<'_> {
         let padding = self.size(STATS_PADDING);
         let margin = self.size(STATS_MARGIN);
 
-        let content_width = fps_key_w + gap + fps_value_w + block_gap + zoom_key_w + gap + zoom_value_w;
+        let content_width =
+            fps_key_w + gap + fps_value_w + block_gap + zoom_key_w + gap + zoom_value_w;
 
         let width = content_width + padding.x * 2.0;
         let height = row_height + padding.y * 2.0;

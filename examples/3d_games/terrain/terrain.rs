@@ -85,7 +85,11 @@ impl Terrain {
                     (p2, n_b),
                     (p3, n_b),
                 ] {
-                    vertices.push(Vertex::with_color(point.to_array(), normal.to_array(), color));
+                    vertices.push(Vertex::with_color(
+                        point.to_array(),
+                        normal.to_array(),
+                        color,
+                    ));
                 }
                 indices.extend_from_slice(&[
                     base,
@@ -144,33 +148,21 @@ impl Terrain {
 /// а не обрезанным краем бесконечной карты.
 fn height(noise: &Perlin, x: f32, z: f32) -> f32 {
     // Невысокие плавные холмы.
-    let hills = noise.fbm_2d(
-        x, z,
-        3, 0.011, 2.0, 0.4,
-    );
+    let hills = noise.fbm_2d(x, z, 3, 0.011, 2.0, 0.4);
 
     // Отдельный шум определяет расположение горных районов.
-    let region = noise.fbm_2d(
-        x + 731.0, z - 419.0,
-        2, 0.018, 2.0, 0.5,
-    );
+    let region = noise.fbm_2d(x + 731.0, z - 419.0, 2, 0.018, 2.0, 0.5);
 
     // Горы появляются постепенно: широкий переход не даёт резкой границы
     // между равниной и хребтом.
     let mountain_mask = smoothstep(0.18, 0.62, region);
 
     // Форма горных хребтов.
-    let ridge_noise = noise.fbm_2d(
-        x + 317.0, z - 211.0,
-        4, 0.026, 2.0, 0.5,
-    );
+    let ridge_noise = noise.fbm_2d(x + 317.0, z - 211.0, 4, 0.026, 2.0, 0.5);
     let ridges = (1.0 - ridge_noise.abs()).clamp(0.0, 1.0);
 
     // Мелкие неровности.
-    let detail = noise.fbm_2d(
-        x - 91.0, z + 43.0,
-        3, 0.09, 2.0, 0.5,
-    );
+    let detail = noise.fbm_2d(x - 91.0, z + 43.0, 3, 0.09, 2.0, 0.5);
 
     // Основа острова: небольшой подъём над водой и пологие холмы.
     let base = 3.0 + hills * 4.0;

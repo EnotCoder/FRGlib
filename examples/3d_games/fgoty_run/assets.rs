@@ -46,10 +46,7 @@ pub struct Assets {
 
 impl Assets {
     /// Читает модели, готовит процедурные меши и загружает небо.
-    pub fn load(
-        renderer: &Renderer3D,
-        gpu: &Gpu,
-    ) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn load(renderer: &Renderer3D, gpu: &Gpu) -> Result<Self, Box<dyn std::error::Error>> {
         // Трава в модели очень яркая, а ветки — тёмные. Лёгкое притушивание
         // задаёт вечерний тон, но оставляет и траву, и ветки различимыми:
         // модель рисуется через `Material::Unlit`, поэтому свет её больше

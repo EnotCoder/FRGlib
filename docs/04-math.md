@@ -207,7 +207,7 @@ let b = from.lerp(to, 0.5, Ease::Linear); // нужен `use frglib::Lerp`
 | Тип | Кто использует |
 |---|---|
 | `Vec2` | `Object`, `Camera`, `TileMap`, события, весь игровой код |
-| `Rect` | `Object::rect`, `Camera::project_rect`, `Button`, `Slider`, `Label`, AABB-коллизии |
+| `Rect` | `Object::rect`, `Camera::project_rect`, `Button`, `Slider`, `Text::rect`, AABB-коллизии |
 | `Mat3` | Иерархические трансформации в примерах; в самом рендере не участвует |
 | `Ease`/`Lerp` | Интерполяция позиции, размера, цвета; примеры `math-lerp` |
 | `sin`/`cos` | Круговое движение, орбиты, волны |

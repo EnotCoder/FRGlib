@@ -213,12 +213,7 @@ mod tests {
     fn same_seed_is_repeatable() {
         let a = Perlin::new(42);
         let b = Perlin::new(42);
-        for &(x, y) in &[
-            (0.0, 0.0),
-            (1.5, -2.25),
-            (-10.3, 7.7),
-            (123.456, 0.001),
-        ] {
+        for &(x, y) in &[(0.0, 0.0), (1.5, -2.25), (-10.3, 7.7), (123.456, 0.001)] {
             assert_eq!(a.sample_2d(x, y).to_bits(), b.sample_2d(x, y).to_bits());
         }
     }
@@ -246,12 +241,7 @@ mod tests {
     #[test]
     fn negative_coordinates_work() {
         let noise = Perlin::new(7);
-        for &(x, y) in &[
-            (-0.1, -0.2),
-            (-5.75, 3.25),
-            (4.0, -9.9),
-            (-100.5, -200.25),
-        ] {
+        for &(x, y) in &[(-0.1, -0.2), (-5.75, 3.25), (4.0, -9.9), (-100.5, -200.25)] {
             let v = noise.sample_2d(x, y);
             assert!(v.is_finite(), "sample at ({x}, {y}) must be finite");
             assert!(

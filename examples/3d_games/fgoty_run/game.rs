@@ -310,11 +310,21 @@ impl Game {
             self.invulnerable = INVULNERABLE;
             self.shake = 1.0;
             self.flash = 1.0;
-            self.burst(self.player + Vec3::Y * 0.5, Color::rgb(255, 70, 60), 30, 5.0);
+            self.burst(
+                self.player + Vec3::Y * 0.5,
+                Color::rgb(255, 70, 60),
+                30,
+                5.0,
+            );
 
             if self.lives == 0 {
                 self.over = true;
-                self.burst(self.player + Vec3::Y * 0.5, Color::rgb(255, 150, 60), 40, 6.0);
+                self.burst(
+                    self.player + Vec3::Y * 0.5,
+                    Color::rgb(255, 150, 60),
+                    40,
+                    6.0,
+                );
             } else {
                 // Разбрасываем ботов, иначе следующий удар придёт сразу же.
                 let mut spots = Vec::with_capacity(self.enemies.len());

@@ -277,9 +277,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // пикселей ширины: в tiled-режиме, где окно уже, текст уезжал
             // за край. Теперь всё считается от дорожки, а отступ от края
             // окна держит текст на месте даже в очень узком окне.
-            for (row, (name_text, value_text)) in
-                names.iter().zip(values.iter()).enumerate()
-            {
+            for (row, (name_text, value_text)) in names.iter().zip(values.iter()).enumerate() {
                 let track = rects[row];
                 let cy = track.y + track.h / 2.0;
 

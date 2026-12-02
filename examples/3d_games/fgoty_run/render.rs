@@ -130,13 +130,7 @@ fn draw_collisions(game: &Game, scene: &mut Renderer3D) {
 /// Мягкие тени и световые пятна под игроком, монетами и ботами.
 fn draw_ground_glows(game: &Game, scene: &mut Renderer3D, assets: &Assets) {
     // Сначала тени: они прижимают модели к траве и дают сцене глубину.
-    ground_glow(
-        scene,
-        assets,
-        game.player,
-        Color::rgba(0, 0, 0, 120),
-        1.45,
-    );
+    ground_glow(scene, assets, game.player, Color::rgba(0, 0, 0, 120), 1.45);
 
     for coin in &game.coins {
         ground_glow(scene, assets, coin.pos, Color::rgba(0, 0, 0, 70), 0.8);
@@ -213,12 +207,7 @@ fn draw_coin_glow(
     );
 }
 
-fn draw_enemy(
-    scene: &mut Renderer3D,
-    assets: &Assets,
-    time: f32,
-    enemy: &crate::game::Enemy,
-) {
+fn draw_enemy(scene: &mut Renderer3D, assets: &Assets, time: f32, enemy: &crate::game::Enemy) {
     let bob = (time * 9.0 + enemy.phase).sin() * 0.04;
     let model = Mat4::from_translation(enemy.pos + Vec3::Y * (BOT_LIFT + bob))
         * Mat4::from_rotation_y(enemy.facing)

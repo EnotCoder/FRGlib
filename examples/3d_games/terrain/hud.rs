@@ -4,8 +4,8 @@
 //! вместе с камерой. Кнопка берётся из библиотеки: она сама отслеживает наведение
 //! и клик по отпусканию и умеет рисовать себя на GPU-рендерере.
 
-use frglib::gpu::{FontId, Renderer2D};
 use frglib::gpu::glam::Vec3;
+use frglib::gpu::{FontId, Renderer2D};
 use frglib::{Button, Color, Rect, Vec2};
 
 /// Рисует весь HUD. `size` — размер кадра в физических пикселях.
@@ -24,7 +24,15 @@ pub fn draw(
     let height = size.1 as f32;
 
     panel(ui, Rect::new(20.0, 20.0, 360.0, 116.0));
-    text(ui, font, "ЛАНДШАФТ ПЕРЛИНА", 38.0, 32.0, 18.0, Color::rgb(255, 216, 142))?;
+    text(
+        ui,
+        font,
+        "ЛАНДШАФТ ПЕРЛИНА",
+        38.0,
+        32.0,
+        18.0,
+        Color::rgb(255, 216, 142),
+    )?;
     text(
         ui,
         font,
@@ -48,7 +56,15 @@ pub fn draw(
     button.draw_gpu(ui, font, "Перегенерировать", 19.0)?;
 
     panel(ui, Rect::new(width - 266.0, 20.0, 246.0, 166.0));
-    text(ui, font, "УПРАВЛЕНИЕ", width - 246.0, 32.0, 16.0, Color::rgb(255, 216, 142))?;
+    text(
+        ui,
+        font,
+        "УПРАВЛЕНИЕ",
+        width - 246.0,
+        32.0,
+        16.0,
+        Color::rgb(255, 216, 142),
+    )?;
     let lines = [
         "WASD — полёт по карте",
         "Space / C — вверх / вниз",
@@ -115,6 +131,13 @@ fn text(
     color: Color,
 ) -> Result<(), frglib::gpu::Error> {
     // Тонкая тень читается и на светлом небе, и на тёмной воде.
-    ui.draw_text(font, value, x + 1.0, y + 1.0, size, Color::rgba(0, 0, 0, 170))?;
+    ui.draw_text(
+        font,
+        value,
+        x + 1.0,
+        y + 1.0,
+        size,
+        Color::rgba(0, 0, 0, 170),
+    )?;
     ui.draw_text(font, value, x, y, size, color)
 }

@@ -69,9 +69,9 @@ impl StdError for Error {
             Error::Io(err) => Some(err),
             // The polygon failures and the font parse message are our own, with
             // no error from underneath to point at.
-            Error::Font(_)
-            | Error::IndicesNotTriples { .. }
-            | Error::IndexOutOfBounds { .. } => None,
+            Error::Font(_) | Error::IndicesNotTriples { .. } | Error::IndexOutOfBounds { .. } => {
+                None
+            }
         }
     }
 }

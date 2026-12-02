@@ -121,7 +121,7 @@ pub(crate) fn with_pump<R>(sdl: &Sdl, f: impl FnOnce(&mut EventPump) -> Result<R
 
 `screen_space` сделан замыканием, а не парой `take_camera`/`restore_camera`:
 забыть восстановить камеру слишком легко, и тогда интерфейс начнёт ездить
-вместе с миром. Так делают `Button::draw`, `Slider::draw` и `Label::draw`.
+вместе с миром. Так делают `Button::draw`, `Slider::draw` и `Text::draw`.
 
 ### Публичные методы рисования
 

@@ -360,12 +360,8 @@ impl Text {
         }
 
         let rect = self.rect();
-        let object = Object::from_xywh(
-            rect.x + rect.w / 2.0,
-            rect.y + rect.h / 2.0,
-            rect.w,
-            rect.h,
-        );
+        let object =
+            Object::from_xywh(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0, rect.w, rect.h);
 
         d.screen_space(|d| {
             d.fill_text_pixels(
@@ -382,22 +378,12 @@ impl Text {
     /// Used by widgets that place their caption themselves, such as
     /// [`Button`](crate::Button). Coordinates are screen ones; the caller is
     /// expected to have taken the camera off already.
-    pub(crate) fn draw_centered(
-        &self,
-        d: &mut Draw<'_>,
-        cx: f32,
-        cy: f32,
-    ) -> Result<(), Error> {
+    pub(crate) fn draw_centered(&self, d: &mut Draw<'_>, cx: f32, cy: f32) -> Result<(), Error> {
         if self.raster.width == 0 || self.raster.height == 0 {
             return Ok(());
         }
 
-        let object = Object::from_xywh(
-            cx,
-            cy,
-            self.raster.width as f32,
-            self.raster.height as f32,
-        );
+        let object = Object::from_xywh(cx, cy, self.raster.width as f32, self.raster.height as f32);
 
         d.fill_text_pixels(
             &object,

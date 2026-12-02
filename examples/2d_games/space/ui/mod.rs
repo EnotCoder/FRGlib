@@ -69,11 +69,7 @@ impl<'a> Ui<'a> {
         let title_size = FONT_TITLE * scale;
         let hud_size = FONT_HUD * scale;
 
-        let style = |size: f32, color: Color| TextStyle {
-            font,
-            size,
-            color,
-        };
+        let style = |size: f32, color: Color| TextStyle { font, size, color };
 
         Self {
             title: style(title_size, TEXT_TITLE),

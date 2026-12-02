@@ -153,10 +153,7 @@ impl Ui<'_> {
                     self.dim.text(OFF)
                 };
 
-                state
-                    .at(right, row_y)
-                    .anchored(Anchor::TopRight)
-                    .draw(d)?;
+                state.at(right, row_y).anchored(Anchor::TopRight).draw(d)?;
             }
 
             Ok(())

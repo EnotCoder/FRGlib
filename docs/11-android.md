@@ -7,12 +7,13 @@ Gradle-проект: какой игре его собрать, решает `an
 Поддерживается путь **SDL3 + общие `.so`**:
 
 ```text
-Rust cdylib (libmain.so) -> libSDL3.so + libSDL3_ttf.so -> Gradle -> APK
+Rust cdylib (libmain.so) -> libSDL3.so -> Gradle -> APK
 ```
 
 Статическая линковка SDL в этом сценарии не подходит: Java-слой SDL вызывает
-`System.loadLibrary("SDL3")` до загрузки игры, поэтому SDL3 и SDL3_ttf должны
-лежать в APK отдельными библиотеками.
+`System.loadLibrary("SDL3")` до загрузки игры, поэтому SDL3 должна лежать в
+APK отдельной библиотекой. Текст рисует `frglib` через `fontdue`, так что
+SDL3_ttf больше не нужен.
 
 ## Что нужно
 

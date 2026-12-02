@@ -72,7 +72,7 @@ pub use math::{cos, lerp, sin, Ease, Lerp, Mat3, Rect, Vec2};
 pub use particles::{Emitter, Particle, ParticleShape, ParticleSystem};
 pub use timing::FrameClock;
 pub use tilemap::{MapError, TileMap};
-pub use ui::{Anchor, Button, ButtonState, Label, Slider, SliderState, TextCache};
+pub use ui::{Anchor, Button, ButtonState, Font, Slider, SliderState, Text};
 pub use window::{Draw, Error, Window, WindowBuilder};
 ```
 
@@ -145,7 +145,7 @@ clock.tick()               сон до дедлайна следующего к�
 
 | Система | Где используется | Ориентация |
 |---|---|---|
-| Экранные координаты | события мыши, `Draw` без камеры, UI, `Label`, `Button`, `Slider` | `x` вправо, `y` вниз, начало в левом верхнем углу |
+| Экранные координаты | события мыши, `Draw` без камеры, UI, `Text`, `Button`, `Slider` | `x` вправо, `y` вниз, начало в левом верхнем углу |
 | Мировые координаты | `Object`, `Camera::position`, `TileMap`, рисование с камерой | `x` вправо, `y` вниз |
 
 Камера хранит **центр** обзора в мире и зум. Преобразования
