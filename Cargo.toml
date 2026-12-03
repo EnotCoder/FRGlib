@@ -105,6 +105,10 @@ features = ["import", "utils", "KHR_materials_unlit", "KHR_texture_transform"]
 version = "0.20"
 features = ["build-from-source-static"]
 
+# Нужен только примеру basic-ecs: показывает, что FRGLib можно сочетать с ECS.
+[dev-dependencies.specs]
+version = "0.20"
+
 # Cargo discovers examples only as `examples/*.rs` and `examples/*/main.rs` --
 # one level deep. The ones here sit a level deeper (`basic/*.rs`), next to their
 # own assets, so they have to be listed by hand. Note that a target name is also
@@ -146,6 +150,10 @@ path = "examples/basic/camera.rs"
 name = "basic-cached"
 path = "examples/basic/cached.rs"
 required-features = ["cached-textures"]
+
+[[example]]
+name = "basic-ecs"
+path = "examples/basic/ecs.rs"
 
 [[example]]
 name = "basic-animation"
