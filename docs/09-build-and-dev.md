@@ -5,7 +5,7 @@
 ```toml
 [package]
 name = "frglib"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 rust-version = "1.82"
 license = "MIT"
@@ -15,6 +15,39 @@ include = ["src/**", "Cargo.toml", "README.md", "LICENSE", "logo.svg"]
 `include` означает: в публикуемый `.crate` попадут только исходники,
 манифест, README, лицензия и логотип. Примеры и ассеты остаются в репозитории,
 но не в пакете.
+
+### Workspace и `cargo-frglib`
+
+Корневой `Cargo.toml` одновременно описывает пакет `frglib` и workspace:
+
+```toml
+[workspace]
+members = ["tools/cargo-frglib"]
+default-members = ["."]
+resolver = "2"
+```
+
+`tools/cargo-frglib` — отдельный лёгкий крейт с бинарником `cargo-frglib`.
+Он **не зависит** от `frglib`, поэтому `cargo install cargo-frglib` не
+собирает SDL3 и GPU-стек. Шаблоны из корневого `templates/` вшиваются в него
+на этапе сборки через `build.rs`, так что установленный бинарник работает без
+checkout.
+
+`default-members = ["."]` сохраняет привычное поведение: `cargo build`,
+`cargo test` и `cargo run --example ...` в корне относятся к библиотеке, а не
+к CLI.
+
+```bash
+cargo build -p cargo-frglib
+cargo test -p cargo-frglib
+cargo install --path tools/cargo-frglib
+```
+
+Сам CLI не публикуется на crates.io (`publish = false`): файлы шаблонов лежат
+в родительском каталоге, а Cargo не умеет класть их в `.crate` пакета. Ставится
+он из репозитория — `--path` или `--git`.
+
+Шаблоны и команды описаны в [12-templates.md](12-templates.md).
 
 ## Зависимости
 
@@ -26,7 +59,7 @@ include = ["src/**", "Cargo.toml", "README.md", "LICENSE", "logo.svg"]
 | `pollster` | 1 | Только с фичей `wgpu`; блокирующее ожидание запросов адаптера и устройства |
 | `bytemuck` | 1 | Только с фичей `wgpu`; вершины и юниформы как POD |
 | `glam` | 0.34 | Только с фичей `wgpu`; математика 3D |
-| `fontdue` | 0.9 | Только с фичей `wgpu`; разбор TTF/OTF и растрирование глифов |
+| `fontdue` | 0.9 | Всегда; разбор TTF/OTF и растрирование глифов |
 | `gltf` | 1.4 | Только с фичей `wgpu`; загрузка моделей glTF 2.0 (`.gltf`/`.glb`) |
 
 Текст рисует сама библиотека через `fontdue`: зависимость обычная, не
@@ -36,6 +69,10 @@ include = ["src/**", "Cargo.toml", "README.md", "LICENSE", "logo.svg"]
 Dev-зависимость `sdl3` с `build-from-source-static` нужна примерам, чтобы
 собирать SDL3 из исходников там, где системного пакета нет. Первая такая
 сборка занимает около минуты.
+
+У `tools/cargo-frglib` своя единственная зависимость — `toml_edit` 0.22. Она
+нужна, чтобы `cargo frglib add` дописывал фичи в `Cargo.toml` пользователя,
+не ломая его форматирование и не затирая `path`/`git`-источник `frglib`.
 
 ## Фичи
 
@@ -64,7 +101,7 @@ cached-textures = ["sdl3/unsafe_textures"]
 ### `wgpu`
 
 ```toml
-wgpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck", "dep:glam", "dep:fontdue"]
+wgpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck", "dep:glam", "dep:gltf"]
 ```
 
 Включает:
@@ -149,12 +186,15 @@ cargo install cargo-ndk
 
 На момент написания документации:
 
-- `cargo test --lib` — **149 тестов**, все проходят;
-- `cargo test --lib --features cached-textures` — **163 теста** (добавляются
+- `cargo test --lib` — **175 тестов**, все проходят;
+- `cargo test --lib --features cached-textures` — **195 тестов** (добавляются
   20 тестов `Animation`);
-- `cargo test --doc` — **14 doctest'ов**, все проходят.
+- `cargo test --doc` — **17 doctest'ов**, все проходят.
 
-Тесты не требуют окна и SDL: проверяется чистая логика.
+Тесты не требуют окна и SDL: проверяется чистая логика. Отдельно тестируется
+CLI: `cargo test -p cargo-frglib` проверяет нормализацию имён, подстановку
+плейсхолдеров, слияние фич в чужой `Cargo.toml` и синхронизацию списка
+шаблонов с `templates/`.
 
 | Область | Что тестируется |
 |---|---|

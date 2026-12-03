@@ -43,7 +43,7 @@ cargo run --features wgpu --example wgpu-particles
 
 ```toml
 [dependencies]
-frglib = { version = "0.6", features = ["wgpu"] }
+frglib = { version = "0.7", features = ["wgpu"] }
 ```
 
 Фича включает зависимости:

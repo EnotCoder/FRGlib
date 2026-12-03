@@ -1,0 +1,7 @@
+[template]
+cargo_generate_version = ">=0.23.0"
+exclude = ["assets/**"]
+
+[placeholders]
+frglib_version = { type = "string", prompt = "FRGLib version", default = "0.7.0" }
+asset_dir = { type = "string", prompt = "Asset directory", default = "assets" }

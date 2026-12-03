@@ -1,6 +1,15 @@
+# The scaffolder lives in its own member so `cargo install cargo-frglib` does
+# not have to build SDL3 and the GPU stack just to copy some files. The library
+# package stays the default member, so plain `cargo build` / `cargo test` at the
+# repository root behave exactly as before.
+[workspace]
+members = ["tools/cargo-frglib"]
+default-members = ["."]
+resolver = "2"
+
 [package]
 name = "frglib"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 rust-version = "1.82"
 description = "Rust bindings to SDL3: windows, events and a Vulkan-capable surface"

@@ -1,0 +1,22 @@
+[package]
+name = "cargo-frglib"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+description = "Scaffold FRGLib projects and examples from the templates in this repository"
+license = "MIT"
+repository = "https://github.com/EnotCoder/FRGlib.git"
+# The templates live at the repository root, outside this package. Cargo cannot
+# put files from a parent directory into a `.crate`, so this crate is installed
+# from the repository (`cargo install --path` / `--git`) until the templates are
+# moved in or duplicated for a crates.io release.
+publish = false
+
+[[bin]]
+name = "cargo-frglib"
+path = "src/main.rs"
+
+[dependencies]
+# Editing the user's Cargo.toml by hand is a good way to break their formatting
+# and their path/git dependency. `toml_edit` rewrites only the `frglib` entry.
+toml_edit = "0.22"

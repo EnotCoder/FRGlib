@@ -1,6 +1,6 @@
 # Документация FRGLib
 
-Версия крейта: **0.6.0**  
+Версия крейта: **0.7.0**  
 Минимальный Rust: **1.82**  
 Основа: **SDL3** (крейт `sdl3` 0.20)
 
@@ -28,6 +28,7 @@ FRGLib — небольшая 2D-библиотека поверх SDL3: окн�
 | [09-build-and-dev.md](09-build-and-dev.md) | Сборка, фичи, тесты, правила разработки, известные особенности |
 | [10-wgpu.md](10-wgpu.md) | Полное руководство по `wgpu`: разбор каждого файла `src/gpu`, API, 3D- и 2D-рендереры, текст, UI, тайлмапы, свои проходы |
 | [11-android.md](11-android.md) | Сборка под Android: `game.properties`, `build.sh`, cdylib с `SDL_main`, касания, DPI, ориентация и 16 КБ страницы |
+| [12-templates.md](12-templates.md) | Шаблоны проектов: `templates/`, `cargo frglib`, `cargo-generate`, плейсхолдеры и свои шаблоны |
 
 ## За 60 секунд
 
@@ -76,7 +77,7 @@ fn main() -> Result<(), frglib::Error> {
 
 ```text
 FRGLib/
-├── Cargo.toml          # пакет, фичи, dev-зависимости, список примеров
+├── Cargo.toml          # пакет, workspace, фичи, dev-зависимости, примеры
 ├── Cargo.lock
 ├── README.md           # пользовательская документация и таблицы API
 ├── LICENSE             # MIT
@@ -131,12 +132,21 @@ FRGLib/
 │       ├── view.rs
 │       ├── error.rs
 │       └── tests.rs
-└── examples/           # примеры, в публикуемый пакет не входят
+├── examples/           # примеры, в публикуемый пакет не входят
+├── templates/          # шаблоны проектов для cargo frglib / cargo-generate
+│   ├── basic/          # чёрное окно
+│   ├── draw/           # фигуры и frame_with
+│   ├── ui/             # текст, кнопка, слайдер + шрифт
+│   ├── wgpu-2d/        # WgpuWindow + Renderer2D
+│   └── wgpu-3d/        # WgpuWindow + Renderer3D
+└── tools/
+    └── cargo-frglib/   # лёгкий CLI, отдельный member workspace
 ```
 
-Отдельно от крейта лежит `android/` — общий Gradle-проект, который собирает
-выбранную игру в APK. Он не попадает в `.crate` и описан в
-[11-android.md](11-android.md).
+Отдельно от крейта лежат `android/` и `tools/cargo-frglib/`. Gradle-проект
+собирает выбранную игру в APK; CLI разворачивает шаблоны. Ни то, ни другое не
+попадает в `.crate` библиотеки. Android описан в
+[11-android.md](11-android.md), шаблоны — в [12-templates.md](12-templates.md).
 
 ## Карта модулей
 
@@ -185,6 +195,11 @@ cargo run --features cached-textures --example basic-cached
 cargo run --features wgpu --example wgpu-cube
 cargo run --features wgpu --example wgpu-hud
 cargo doc --open
+
+cargo test -p cargo-frglib
+cargo install --path tools/cargo-frglib
+cargo frglib new my-game -t wgpu-3d
 ```
 
-Подробнее — в [09-build-and-dev.md](09-build-and-dev.md).
+Подробнее — в [09-build-and-dev.md](09-build-and-dev.md) и
+[12-templates.md](12-templates.md).

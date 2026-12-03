@@ -32,6 +32,58 @@ Android-сборка живёт в `android/`: `./android/build.sh --install` с
 игру из `android/game.properties` в APK. Подробности —
 [docs/11-android.md](docs/11-android.md).
 
+## Шаблоны
+
+В [`templates/`](templates/README.md) лежат готовые проекты. Генератор ставится
+один раз и не тянет SDL3 — это отдельный лёгкий workspace-крейт:
+
+```bash
+cargo install --path tools/cargo-frglib
+# или прямо из репозитория:
+cargo install --git https://github.com/EnotCoder/FRGlib.git cargo-frglib
+```
+
+Создать минимальный проект с чёрным окном и запустить его:
+
+```bash
+cargo frglib new my-game
+cd my-game
+cargo run
+```
+
+Посмотреть список шаблонов и создать проект из конкретного:
+
+```bash
+cargo frglib list
+cargo frglib new my-game -t wgpu-3d
+```
+
+Добавить шаблон в уже существующий проект как `examples/<имя>.rs`:
+
+```bash
+cd my-game
+cargo frglib add ui
+cargo run --example ui
+```
+
+| Шаблон | Что внутри |
+|---|---|
+| `basic` | Чёрное окно, события, `FrameClock`; шаблон по умолчанию |
+| `draw` | `frame_with`, `Object`, заливка, обводка и поворот |
+| `ui` | Шрифт, текст, кнопка и слайдер |
+| `wgpu-2d` | `WgpuWindow`, `Renderer2D`, фигуры и текст |
+| `wgpu-3d` | `WgpuWindow`, `Renderer3D`, сетка, куб и камера |
+
+Если в системе нет SDL3, запускай с `--features bundled`. Шаблоны совместимы и
+с [`cargo-generate`](https://cargo-generate.github.io/cargo-generate/):
+
+```bash
+cargo generate --git gh:EnotCoder/FRGlib templates/ui --name my-game --silent
+```
+
+Подробности, плейсхолдеры и добавление своего шаблона —
+[docs/12-templates.md](docs/12-templates.md).
+
 ## Примеры
 
 ![Пример](img/cube_example.png)
@@ -214,7 +266,7 @@ let grass = sheet.crop(0, 0, 16, 16)?;   // копия пикселей, не с
 
 ```toml
 [dependencies]
-frglib = { version = "0.4", features = ["cached-textures"] }
+frglib = { version = "0.7", features = ["cached-textures"] }
 ```
 
 ```rust

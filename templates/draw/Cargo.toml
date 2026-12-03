@@ -1,0 +1,15 @@
+[package]
+name = "{{project-name}}"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+publish = false
+
+[workspace]
+
+[dependencies]
+frglib = "{{frglib_version}}"
+
+[features]
+default = []
+bundled = ["frglib/bundled"]
