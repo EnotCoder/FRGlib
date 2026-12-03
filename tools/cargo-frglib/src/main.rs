@@ -40,6 +40,18 @@ const TEMPLATE_INFO: &[TemplateInfo] = &[
         description: "окно и рисование через frame_with: фигуры и поворот",
     },
     TemplateInfo {
+        name: "particles",
+        description: "частицы: фонтан за курсором и вспышка по клику",
+    },
+    TemplateInfo {
+        name: "input",
+        description: "движение WASD/стрелками, мышь и сброс по Space",
+    },
+    TemplateInfo {
+        name: "tilemap",
+        description: "TileMap, камера, видимые клетки и ходьба по карте",
+    },
+    TemplateInfo {
         name: "ui",
         description: "текст, кнопка и слайдер поверх окна",
     },

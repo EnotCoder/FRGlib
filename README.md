@@ -70,6 +70,9 @@ cargo run --example ui
 |---|---|
 | `basic` | Чёрное окно, события, `FrameClock`; шаблон по умолчанию |
 | `draw` | `frame_with`, `Object`, заливка, обводка и поворот |
+| `particles` | `ParticleSystem`: фонтан за курсором и вспышка по клику |
+| `input` | Движение WASD/стрелками, мышь и обработка `FocusLost` |
+| `tilemap` | `TileMap`, камера, видимые клетки и ходьба по карте |
 | `ui` | Шрифт, текст, кнопка и слайдер |
 | `wgpu-2d` | `WgpuWindow`, `Renderer2D`, фигуры и текст |
 | `wgpu-3d` | `WgpuWindow`, `Renderer3D`, сетка, куб и камера |

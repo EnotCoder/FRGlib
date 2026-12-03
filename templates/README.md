@@ -7,6 +7,9 @@ Cargo-проект со своим `Cargo.toml`, `src/main.rs` и `cargo-generat
 |---|---|
 | [`basic`](basic/) | Чёрное окно, `poll()`, `FrameClock`. Шаблон по умолчанию |
 | [`draw`](draw/) | `frame_with`, `Object`, заливка и обводка, поворот |
+| [`particles`](particles/) | `ParticleSystem`, `Emitter`, фонтан за курсором и вспышка |
+| [`input`](input/) | Клавиши, мышь, движение по `dt` и обработка `FocusLost` |
+| [`tilemap`](tilemap/) | `TileMap`, камера, `visible` и ходьба по карте |
 | [`ui`](ui/) | `Font`, `Text`, `Button`, `Slider` и встроенный шрифт |
 | [`wgpu-2d`](wgpu-2d/) | `WgpuWindow`, `Renderer2D`, фигуры и текст |
 | [`wgpu-3d`](wgpu-3d/) | `WgpuWindow`, `Renderer3D`, сетка, куб и камера |

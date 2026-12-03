@@ -27,6 +27,9 @@ cargo install --git https://github.com/EnotCoder/FRGlib.git cargo-frglib
 |---|---|---|
 | `basic` | Чёрное окно, `poll()`, `FrameClock`, выход по Escape | — |
 | `draw` | `frame_with`, `Object`, заливка, обводка, вращение | — |
+| `particles` | `ParticleSystem`, `Emitter`, фонтан за курсором и вспышка | — |
+| `input` | Клавиши, мышь, движение по `dt`, обработка `FocusLost` | — |
+| `tilemap` | `TileMap`, камера, видимые клетки и ходьба по карте | — |
 | `ui` | `Font`, `Text`, `Button`, `Slider`, встроенный шрифт | — |
 | `wgpu-2d` | `WgpuWindow`, `Renderer2D`, фигуры, текст, шрифт | `wgpu` |
 | `wgpu-3d` | `WgpuWindow`, `Renderer3D`, сетка, куб, орбитальная камера | `wgpu` |
@@ -110,6 +113,9 @@ cargo run --example ui --features frglib/bundled
 
   basic      чёрное окно, цикл событий и FrameClock (шаблон по умолчанию)
   draw       окно и drawing через frame_with: фон, фигуры, камера
+  particles  частицы: фонтан за курсором и вспышка по клику
+  input      движение WASD/стрелками, мышь и сброс по Space
+  tilemap    TileMap, камера, видимые клетки и ходьба по карте
   ui         текст, кнопка и слайдер поверх окна
   wgpu-2d    WgpuWindow и Renderer2D: фигуры и текст  [features: wgpu]
   wgpu-3d    WgpuWindow и Renderer3D: сетка, куб и орбитальная камера  [features: wgpu]
@@ -241,7 +247,7 @@ cargo test -p cargo-frglib
 cargo build -p cargo-frglib
 
 # каждый шаблон должен развернуться без незаменённых {{...}}
-for t in basic draw ui wgpu-2d wgpu-3d; do
+for t in basic draw particles input tilemap ui wgpu-2d wgpu-3d; do
   cargo run -p cargo-frglib -- new "/tmp/frglib-$t" -t "$t" --force
 done
 ```
