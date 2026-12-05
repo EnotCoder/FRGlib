@@ -76,6 +76,9 @@ cargo run --example ui
 | `ui` | Шрифт, текст, кнопка и слайдер |
 | `wgpu-2d` | `WgpuWindow`, `Renderer2D`, фигуры и текст |
 | `wgpu-3d` | `WgpuWindow`, `Renderer3D`, сетка, куб и камера |
+| `platformer` | 2D-платформер: `TileMap`, гравитация, прыжок, монеты и камера |
+| `clicker` | Кликер: клик по кристаллу, магазин, частицы и растущий счёт |
+| `fps-3d` | 3D от первого лица: ходьба, обзор мышью, стрельба и прицел |
 
 Если в системе нет SDL3, запускай с `--features bundled`. Шаблоны совместимы и
 с [`cargo-generate`](https://cargo-generate.github.io/cargo-generate/):

@@ -33,9 +33,13 @@ cargo install --git https://github.com/EnotCoder/FRGlib.git cargo-frglib
 | `ui` | `Font`, `Text`, `Button`, `Slider`, встроенный шрифт | — |
 | `wgpu-2d` | `WgpuWindow`, `Renderer2D`, фигуры, текст, шрифт | `wgpu` |
 | `wgpu-3d` | `WgpuWindow`, `Renderer3D`, сетка, куб, орбитальная камера | `wgpu` |
+| `platformer` | 2D-платформер: `TileMap`, гравитация, прыжок, монеты, камера | — |
+| `clicker` | Кликер: клик по кристаллу, магазин, частицы, растущий счёт | — |
+| `fps-3d` | 3D от первого лица: WASD, обзор мышью, стрельба, прицел | `wgpu` |
 
-`new` без `-t` использует `basic`. Шаблонов 2D- и 3D-игр здесь намеренно нет:
-они остаются большими примерами в `examples/2d_games/` и `examples/3d_games/`.
+`new` без `-t` использует `basic`. Игровые шаблоны — компактные стартовые
+точки, а не полноценные игры: большие примеры по-прежнему лежат в
+`examples/2d_games/` и `examples/3d_games/`.
 
 ## `cargo frglib new`
 
@@ -45,6 +49,8 @@ cargo install --git https://github.com/EnotCoder/FRGlib.git cargo-frglib
 cargo frglib new my-game
 cargo frglib new my-game -t draw
 cargo frglib new my-game -t wgpu-3d
+cargo frglib new my-game -t platformer
+cargo frglib new my-game -t fps-3d
 ```
 
 Что происходит:
@@ -79,6 +85,9 @@ cargo run --example ui
 
 cargo frglib add wgpu-3d
 cargo run --example wgpu_3d
+
+cargo frglib add platformer
+cargo run --example platformer
 ```
 
 Что происходит:
@@ -119,6 +128,9 @@ cargo run --example ui --features frglib/bundled
   ui         текст, кнопка и слайдер поверх окна
   wgpu-2d    WgpuWindow и Renderer2D: фигуры и текст  [features: wgpu]
   wgpu-3d    WgpuWindow и Renderer3D: сетка, куб и орбитальная камера  [features: wgpu]
+  platformer 2D-платформер: TileMap, гравитация, прыжок, монеты и камера
+  clicker    кликер: клик по кристаллу, магазин, частицы и растущий счёт
+  fps-3d     3D от первого лица: ходьба, обзор мышью, стрельба и прицел  [features: wgpu]
 ```
 
 Описания лежат в `TEMPLATE_INFO` в `tools/cargo-frglib/src/main.rs`, а сами
@@ -175,7 +187,7 @@ cargo generate --path /path/to/FRGLib/templates/wgpu-3d --name my-game
 
 ## Ассеты
 
-Шаблоны `ui` и `wgpu-2d` содержат:
+Шаблоны `ui`, `wgpu-2d`, `platformer`, `clicker` и `fps-3d` содержат:
 
 ```text
 assets/
@@ -247,11 +259,11 @@ cargo test -p cargo-frglib
 cargo build -p cargo-frglib
 
 # каждый шаблон должен развернуться без незаменённых {{...}}
-for t in basic draw particles input tilemap ui wgpu-2d wgpu-3d; do
+for t in basic draw particles input tilemap ui wgpu-2d wgpu-3d platformer clicker fps-3d; do
   cargo run -p cargo-frglib -- new "/tmp/frglib-$t" -t "$t" --force
 done
 ```
 
-Если менялся шрифт или путь к нему, проверь `ui` и `wgpu-2d` вручную:
+Если менялся шрифт или путь к нему, проверь шаблоны со шрифтом вручную:
 `include_bytes!` ловит неверный путь ещё на компиляции, а лицензию и бинарник
 `cargo-generate` не должен обрабатывать как текст.

@@ -1,0 +1,19 @@
+[package]
+name = "{{project-name}}"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+publish = false
+
+# An empty workspace table keeps the generated project standalone even when it
+# is created inside another Cargo workspace.
+[workspace]
+
+[dependencies]
+frglib = { version = "{{frglib_version}}", features = ["wgpu"] }
+
+[features]
+default = []
+# `cargo run --features bundled` compiles SDL3 from source instead of looking
+# for a system package. Needs cmake and a C compiler.
+bundled = ["frglib/bundled"]

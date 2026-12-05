@@ -13,6 +13,9 @@ Cargo-проект со своим `Cargo.toml`, `src/main.rs` и `cargo-generat
 | [`ui`](ui/) | `Font`, `Text`, `Button`, `Slider` и встроенный шрифт |
 | [`wgpu-2d`](wgpu-2d/) | `WgpuWindow`, `Renderer2D`, фигуры и текст |
 | [`wgpu-3d`](wgpu-3d/) | `WgpuWindow`, `Renderer3D`, сетка, куб и камера |
+| [`platformer`](platformer/) | 2D-платформер: `TileMap`, гравитация, прыжок, монеты и камера |
+| [`clicker`](clicker/) | Кликер: клик по кристаллу, магазин, частицы и счёт |
+| [`fps-3d`](fps-3d/) | 3D от первого лица: ходьба, обзор мышью, стрельба и прицел |
 
 ## Быстрый старт
 
@@ -68,12 +71,13 @@ cargo generate --path /path/to/FRGLib/templates/wgpu-3d --name my-game
 
 ## Ассеты
 
-Шаблоны `ui` и `wgpu-2d` содержат `assets/font.ttf` — шрифт
+Шаблоны `ui`, `wgpu-2d`, `platformer`, `clicker` и `fps-3d` содержат `assets/font.ttf` — шрифт
 [Fredoka](https://github.com/hafontia/Fredoka-One) под SIL Open Font License.
 Лицензия лежит рядом в `assets/OFL.txt`. Ассеты встроены в бинарник через
 `include_bytes!`, поэтому пример работает из любого каталога.
 
 В `cargo-generate.toml` эти шаблоны исключают `assets/**` из Liquid-обработки:
+
 шрифт двоичный, и трогать его нельзя.
 
 ## Свой шаблон

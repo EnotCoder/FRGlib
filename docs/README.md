@@ -138,7 +138,10 @@ FRGLib/
 │   ├── draw/           # фигуры и frame_with
 │   ├── ui/             # текст, кнопка, слайдер + шрифт
 │   ├── wgpu-2d/        # WgpuWindow + Renderer2D
-│   └── wgpu-3d/        # WgpuWindow + Renderer3D
+│   ├── wgpu-3d/        # WgpuWindow + Renderer3D
+│   ├── platformer/     # 2D-платформер на Window
+│   ├── clicker/        # кликер на Window
+│   └── fps-3d/         # 3D от первого лица на WgpuWindow
 └── tools/
     └── cargo-frglib/   # лёгкий CLI, отдельный member workspace
 ```

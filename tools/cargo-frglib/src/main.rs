@@ -63,6 +63,18 @@ const TEMPLATE_INFO: &[TemplateInfo] = &[
         name: "wgpu-3d",
         description: "WgpuWindow и Renderer3D: сетка, куб и орбитальная камера",
     },
+    TemplateInfo {
+        name: "platformer",
+        description: "2D-платформер: TileMap, гравитация, прыжок, монеты и камера",
+    },
+    TemplateInfo {
+        name: "clicker",
+        description: "кликер: клик по кристаллу, магазин, частицы и растущий счёт",
+    },
+    TemplateInfo {
+        name: "fps-3d",
+        description: "3D от первого лица: ходьба, обзор мышью, стрельба и прицел",
+    },
 ];
 
 const DEFAULT_TEMPLATE: &str = "basic";
