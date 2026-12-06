@@ -104,7 +104,7 @@ src/gpu/
 | `window.rs` | Окно, GPU-ручки и один кадр | `WgpuWindow`, `Gpu`, `Frame` |
 | `camera.rs` | Перспективная 3D-камера | `Camera3D` |
 | `mesh.rs` | Геометрия на CPU и на GPU | `Vertex`, `Mesh`, `GpuMesh` |
-| `light.rs` | Направленные и точечные источники света | `Light`, `LightKind`, `MAX_LIGHTS` |
+| `light.rs` | Источники света (directional, sun, point, spot, area) | `Light`, `LightKind`, `MAX_LIGHTS` |
 | `skybox.rs` | Кубическое небо из шести граней или панорамы | `Skybox`, `SKYBOX_FACES` |
 | `Renderer3D` | 3D-рендерер с освещением, небом и кастомными шейдерами | `Renderer3D`, `Material` |
 | `shaders/mod.rs` | Готовые стили шейдеров | `ShaderPreset` |
@@ -445,21 +445,21 @@ let skybox = Skybox::from_faces(
 ## renderer.rs: `Renderer3D`
 
 Высокоуровневый 3D-рендерер. Рисует меши, кубы, плоскости, сетки и
-отладочные линии с набором направленных и точечных источников света или без
-освещения. Фоном может служить [`Skybox`](#skyboxrs-skybox).
+отладочные линии с набором источников света (directional, sun, point, spot, area)
+или без освещения. Фоном может служить [`Skybox`](#skyboxrs-skybox).
 
 ### Свет
 
-`Light` бывает двух видов:
+Поддерживаемые типы: `Directional`, `Sun`, `Point`, `Spot`, `Area` (plane).
 
 ```rust
-use frglib::gpu::glam::Vec3;
+use frglib::gpu::glam::{Vec2, Vec3};
 use frglib::gpu::{Light, MAX_LIGHTS};
 use frglib::Color;
 
 renderer.clear_lights();
 renderer.add_light(
-    Light::directional(Vec3::new(-0.4, -1.0, -0.3), Color::WHITE)
+    Light::sun(Vec3::new(-0.4, -1.0, -0.3), Color::WHITE)
         .with_intensity(1.0),
 );
 renderer.add_light(
@@ -467,8 +467,23 @@ renderer.add_light(
         .with_range(8.0)
         .with_intensity(0.6),
 );
+renderer.add_light(
+    Light::spot(Vec3::new(-2.0, 3.0, 1.0), Vec3::new(0.0, -1.0, -0.2), Color::WHITE)
+        .with_range(12.0)
+        .with_cone(20.0_f32.to_radians(), 35.0_f32.to_radians()),
+);
+renderer.add_light(
+    Light::area(Vec3::new(0.0, 3.0, 0.0), Vec3::new(0.0, -1.0, 0.0), Color::rgb(180, 220, 255))
+        .with_size(Vec2::new(2.0, 1.0))
+        .with_range(10.0),
+);
 renderer.set_ambient(Color::rgb(46, 46, 46));
 ```
+
+- `Directional`/`Sun` — параллельные лучи (направление задаётся как направление распространения света).
+- `Point` — позиционный источник с затуханием по `range`.
+- `Spot` — позиционный конусный источник (`position`, `direction`, `range`, углы конуса).
+- `Area` — плоскостной (rect/plane) источник с практичной soft-аппроксимацией (`position`, `direction` нормали излучения, `size` ширина/высота, `range`).
 
 Встроенный шейдер обрабатывает до `MAX_LIGHTS` (8) источников за один draw.
 По умолчанию включён один белый направленный свет и серый ambient (~0.18 linear);
@@ -1426,8 +1441,8 @@ Renderer3D::{new, create_mesh, create_gltf, create_skybox, create_material,
              draw_circle, draw_sphere, draw_box, finish}
 Material::{Lit, Unlit, Transparent, Custom}
 ShaderPreset::{Toon, Comic, Retro, Pixel, Hologram, Neon, Film, Normals, ALL, name, source}
-Light::{directional, point, with_intensity, with_range, direction, position}
-LightKind::{Directional, Point}
+Light::{directional, sun, point, spot, area, with_intensity, with_range, with_cone, with_size, direction, position, cone_angles, area_size}
+LightKind::{Directional, Sun, Point, Spot, Area}
 Skybox::{from_equirectangular, from_equirectangular_rgba8, from_faces, from_rgba8_faces,
          face_size, texture, view}
 MAX_JOINTS

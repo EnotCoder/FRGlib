@@ -183,11 +183,14 @@ struct CameraUniform {
     ambient: [f32; 4],
     /// `x` is the number of active lights; the rest pads the vec4.
     light_count: [u32; 4],
-    /// `xyz` is the direction (directional) or position (point); `w` is 0 or 1.
+    /// `xyz` is the position (point/spot/area) or direction (directional/sun);
+    /// `w` is the light kind tag.
     light_position: [[f32; 4]; MAX_LIGHTS],
+    /// `xyz` is the direction (directional/sun/spot/area emission direction).
+    light_direction: [[f32; 4]; MAX_LIGHTS],
     /// `rgb` is linear colour, `a` is intensity.
     light_color: [[f32; 4]; MAX_LIGHTS],
-    /// `x` is the range of a point light.
+    /// `x` = range, `y` = inner_cos/area_width, `z` = outer_cos/area_height.
     light_params: [[f32; 4]; MAX_LIGHTS],
 }
 
@@ -1320,6 +1323,7 @@ impl Renderer3D {
         let aspect = aspect.0 as f32 / aspect.1.max(1) as f32;
 
         let mut light_position = [[0.0f32; 4]; MAX_LIGHTS];
+        let mut light_direction = [[0.0f32; 4]; MAX_LIGHTS];
         let mut light_color = [[0.0f32; 4]; MAX_LIGHTS];
         let mut light_params = [[0.0f32; 4]; MAX_LIGHTS];
 
@@ -1335,10 +1339,60 @@ impl Renderer3D {
                         direction
                     };
                     light_position[index] = direction.extend(0.0).to_array();
+                    light_direction[index] = direction.extend(0.0).to_array();
+                }
+                LightKind::Sun { direction } => {
+                    let direction = direction.normalize_or_zero();
+                    let direction = if direction == Vec3::ZERO {
+                        Vec3::NEG_Y
+                    } else {
+                        direction
+                    };
+                    light_position[index] = direction.extend(3.0).to_array();
+                    light_direction[index] = direction.extend(0.0).to_array();
                 }
                 LightKind::Point { position, range } => {
                     light_position[index] = position.extend(1.0).to_array();
                     light_params[index][0] = range.max(0.0);
+                }
+                LightKind::Spot {
+                    position,
+                    direction,
+                    range,
+                    inner_angle,
+                    outer_angle,
+                } => {
+                    let direction = direction.normalize_or_zero();
+                    let direction = if direction == Vec3::ZERO {
+                        Vec3::NEG_Y
+                    } else {
+                        direction
+                    };
+                    let inner = inner_angle.max(0.0);
+                    let outer = outer_angle.max(inner);
+                    light_position[index] = position.extend(2.0).to_array();
+                    light_direction[index] = direction.extend(0.0).to_array();
+                    light_params[index][0] = range.max(0.0);
+                    light_params[index][1] = inner.cos();
+                    light_params[index][2] = outer.cos();
+                }
+                LightKind::Area {
+                    position,
+                    direction,
+                    range,
+                    size,
+                } => {
+                    let direction = direction.normalize_or_zero();
+                    let direction = if direction == Vec3::ZERO {
+                        Vec3::NEG_Y
+                    } else {
+                        direction
+                    };
+                    light_position[index] = position.extend(4.0).to_array();
+                    light_direction[index] = direction.extend(0.0).to_array();
+                    light_params[index][0] = range.max(0.0);
+                    light_params[index][1] = size.x.max(0.0);
+                    light_params[index][2] = size.y.max(0.0);
                 }
             }
 
@@ -1355,6 +1409,7 @@ impl Renderer3D {
             ambient: color_to_linear(self.ambient),
             light_count: [self.lights.len().min(MAX_LIGHTS) as u32, 0, 0, 0],
             light_position,
+            light_direction,
             light_color,
             light_params,
         };
@@ -1915,8 +1970,8 @@ mod tests {
     #[test]
     fn the_camera_uniform_has_room_for_every_light_and_the_skybox() {
         // view_proj (64) + inv_view_proj (64) + camera vec4 (16) + ambient
-        // vec4 (16) + count vec4 (16) + three light arrays of MAX_LIGHTS vec4s.
-        assert_eq!(size_of::<CameraUniform>(), 176 + MAX_LIGHTS * 3 * 16);
+        // vec4 (16) + count vec4 (16) + four light arrays of MAX_LIGHTS vec4s.
+        assert_eq!(size_of::<CameraUniform>(), 176 + MAX_LIGHTS * 4 * 16);
     }
 
     #[test]
