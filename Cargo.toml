@@ -278,6 +278,11 @@ name = "3d_games-terrain"
 path = "examples/3d_games/terrain/main.rs"
 required-features = ["wgpu"]
 
+[[example]]
+name = "3d_games-imust"
+path = "examples/3d_games/imust/main.rs"
+required-features = ["wgpu"]
+
 [[test]]
 name = "preset_pipeline_smoke"
 path = "tests/preset_pipeline_smoke.rs"
