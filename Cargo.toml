@@ -264,6 +264,11 @@ path = "examples/wgpu/lights.rs"
 required-features = ["wgpu"]
 
 [[example]]
+name = "wgpu-motion-blur"
+path = "examples/wgpu/motion_blur.rs"
+required-features = ["wgpu"]
+
+[[example]]
 name = "3d_games-fgoty_run"
 path = "examples/3d_games/fgoty_run/main.rs"
 required-features = ["wgpu"]

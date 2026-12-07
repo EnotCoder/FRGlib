@@ -209,6 +209,25 @@ impl WgpuWindow {
         self.window.size_in_pixels()
     }
 
+    /// How far the mouse moved since the last call, in pixels.
+    ///
+    /// Like [`crate::Window::relative_mouse`]: one call per frame.
+    pub fn relative_mouse(&mut self) -> Result<crate::math::Vec2, Error> {
+        with_pump(&self._sdl, |pump| {
+            let state = pump.relative_mouse_state();
+            Ok(crate::math::Vec2::new(state.x(), state.y()))
+        })
+        .map_err(Error::Window)
+    }
+
+    /// Enables or disables relative mouse mode (captured cursor for FPS controls).
+    pub fn set_relative_mouse_mode(&mut self, enabled: bool) -> Result<(), Error> {
+        self._sdl
+            .mouse()
+            .set_relative_mouse_mode(&self.window, enabled);
+        Ok(())
+    }
+
     /// The size `begin_frame` will render at, in physical pixels.
     ///
     /// Follows the last frame, so it is one event behind [`size`](Self::size)
@@ -417,7 +436,8 @@ fn create_depth_view(device: &wgpu::Device, size: (u32, u32)) -> wgpu::TextureVi
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: DEPTH_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        // TEXTURE_BINDING lets post-process passes (e.g. motion blur) sample depth.
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
     });
 

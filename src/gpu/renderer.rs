@@ -46,6 +46,40 @@ impl Material {
     }
 }
 
+/// Camera motion blur settings (screen-space).
+///
+/// The blur is reconstructed from the depth buffer and camera motion between
+/// frames. Moving objects on a static camera are not blurred.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MotionBlurSettings {
+    /// Blur strength. `1.0` is a natural amount, `0.0` disables the effect.
+    pub strength: f32,
+    /// Number of samples along the velocity vector (more = smoother, slower).
+    pub samples: u32,
+    /// Maximum velocity in UV units, used to limit disocclusion artifacts.
+    pub max_velocity: f32,
+}
+
+impl Default for MotionBlurSettings {
+    fn default() -> Self {
+        Self {
+            strength: 1.0,
+            samples: 8,
+            max_velocity: 0.08,
+        }
+    }
+}
+
+impl MotionBlurSettings {
+    fn sanitized(self) -> Self {
+        Self {
+            strength: self.strength.max(0.0),
+            samples: self.samples.clamp(1, 64),
+            max_velocity: self.max_velocity.max(0.0),
+        }
+    }
+}
+
 /// Bytes reserved for one skin in the shared joint-matrix storage buffer.
 /// Each slot has room for every joint the shader can address, so a bind group
 /// offset is simply `slot * SKIN_STRIDE`.
@@ -135,6 +169,11 @@ pub struct Renderer3D {
     ambient: Color,
     commands: Vec<DrawCommand>,
     line_vertices: Vec<Vertex>,
+
+    motion_blur: Option<MotionBlurSettings>,
+    motion_blur_state: Option<MotionBlurState>,
+    prev_view_proj: Mat4,
+    has_prev_view_proj: bool,
 }
 
 struct CustomPipeline {
@@ -171,6 +210,26 @@ struct DrawCommand {
     texture: Option<wgpu::BindGroup>,
     /// Joint matrices for a skinned draw, stored in one slot of the skin buffer.
     joints: Option<Vec<Mat4>>,
+}
+
+struct MotionBlurState {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    uniform_buffer: wgpu::Buffer,
+    bind_group: Option<wgpu::BindGroup>,
+    bind_group_size: (u32, u32),
+    scene_color: Option<wgpu::TextureView>,
+    scene_size: (u32, u32),
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct MotionBlurUniform {
+    inv_view_proj: [[f32; 4]; 4],
+    prev_view_proj: [[f32; 4]; 4],
+    params: [f32; 4],
+    screen: [f32; 4],
 }
 
 #[repr(C)]
@@ -613,6 +672,11 @@ impl Renderer3D {
             ambient: Color::rgb(46, 46, 46), // ~0.18 in sRGB
             commands: Vec::new(),
             line_vertices: Vec::new(),
+
+            motion_blur: None,
+            motion_blur_state: None,
+            prev_view_proj: Mat4::IDENTITY,
+            has_prev_view_proj: false,
         }
     }
 
@@ -867,6 +931,24 @@ impl Renderer3D {
     /// The current global ambient light colour.
     pub fn ambient(&self) -> Color {
         self.ambient
+    }
+
+    /// Enables or disables camera motion blur.
+    ///
+    /// When set, the 3D scene is rendered into an offscreen target and then
+    /// composited to the frame with a screen-space blur based on camera motion.
+    /// A 2D overlay drawn after [`finish`](Self::finish) is not blurred.
+    pub fn set_motion_blur(&mut self, settings: Option<MotionBlurSettings>) {
+        self.motion_blur = settings.map(MotionBlurSettings::sanitized);
+        if self.motion_blur.is_none() {
+            // Reset history so re-enabling doesn't create a jump from an old frame.
+            self.has_prev_view_proj = false;
+        }
+    }
+
+    /// Current camera motion blur settings.
+    pub fn motion_blur(&self) -> Option<MotionBlurSettings> {
+        self.motion_blur
     }
 
     /// Draws triangle geometry as a wireframe instead of filled surfaces.
@@ -1436,82 +1518,136 @@ impl Renderer3D {
         // buffer is indexed by the original queue position.
         let order = self.draw_order();
 
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("frglib 3d"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &*color,
-                resolve_target: None,
-                depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(super::color_to_wgpu(*background)),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &*depth,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Store,
+        let blur_settings = self.motion_blur.filter(|s| s.strength > 0.0 && s.samples > 1);
+        let use_motion_blur = blur_settings.is_some();
+
+        if use_motion_blur {
+            self.ensure_motion_blur_targets(*size, &*depth);
+        }
+
+        let scene_color_view: &wgpu::TextureView = if use_motion_blur {
+            self.motion_blur_state
+                .as_ref()
+                .and_then(|s| s.scene_color.as_ref())
+                .unwrap_or(&*color)
+        } else {
+            &*color
+        };
+
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("frglib 3d"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: scene_color_view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(super::color_to_wgpu(*background)),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &*depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
                 }),
-                stencil_ops: None,
-            }),
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
 
-        pass.set_bind_group(0, &self.camera_bind_group, &[]);
+            pass.set_bind_group(0, &self.camera_bind_group, &[]);
 
-        if let Some(skybox) = &self.skybox_bind_group {
-            pass.set_pipeline(&self.skybox_pipeline);
-            pass.set_bind_group(3, skybox, &[]);
+            if let Some(skybox) = &self.skybox_bind_group {
+                pass.set_pipeline(&self.skybox_pipeline);
+                pass.set_bind_group(3, skybox, &[]);
+                pass.draw(0..3, 0..1);
+            }
+
+            for index in order {
+                let command = &self.commands[index];
+                // A texture only makes sense on triangles; lines have no sampler
+                // and their pipeline layout has no texture group.
+                let textured = command.texture.is_some()
+                    && command.mesh.topology == wgpu::PrimitiveTopology::TriangleList;
+
+                let pipeline = self.pipeline_for(command.material, command.mesh.topology, textured);
+
+                pass.set_pipeline(pipeline);
+                // Slot 0 is the identity matrices shared by unskinned draws; a
+                // skinned draw was uploaded to the slot matching its queue index.
+                let skin_slot = if command.joints.is_some() { index + 1 } else { 0 };
+                pass.set_bind_group(
+                    1,
+                    &self.draw_bind_group,
+                    &[
+                        (index as u64 * self.draw_stride) as u32,
+                        (skin_slot as u64 * SKIN_STRIDE) as u32,
+                    ],
+                );
+
+                if textured {
+                    if let Some(texture) = &command.texture {
+                        pass.set_bind_group(2, texture, &[]);
+                    }
+                }
+
+                pass.set_vertex_buffer(0, command.mesh.vertex_buffer.slice(..));
+
+                match &command.mesh.index_buffer {
+                    Some(indices) => {
+                        pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.draw_indexed(0..command.mesh.index_count, 0, 0..1);
+                    }
+                    None => pass.draw(0..command.mesh.vertex_count, 0..1),
+                }
+            }
+        }
+
+        if let Some(settings) = blur_settings {
+            let prev_view_proj = if self.has_prev_view_proj {
+                self.prev_view_proj
+            } else {
+                view_proj
+            };
+
+            let uniform = MotionBlurUniform {
+                inv_view_proj: view_proj.inverse().to_cols_array_2d(),
+                prev_view_proj: prev_view_proj.to_cols_array_2d(),
+                params: [settings.strength, settings.samples as f32, settings.max_velocity, 0.0],
+                screen: [size.0 as f32, size.1 as f32, 1.0 / size.0.max(1) as f32, 1.0 / size.1.max(1) as f32],
+            };
+
+            let state = self.motion_blur_state.as_ref().unwrap();
+            self.queue
+                .write_buffer(&state.uniform_buffer, 0, bytemuck::bytes_of(&uniform));
+
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("frglib motion blur"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &*color,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&state.pipeline);
+            pass.set_bind_group(0, state.bind_group.as_ref().unwrap(), &[]);
             pass.draw(0..3, 0..1);
         }
 
-        for index in order {
-            let command = &self.commands[index];
-            // A texture only makes sense on triangles; lines have no sampler
-            // and their pipeline layout has no texture group.
-            let textured = command.texture.is_some()
-                && command.mesh.topology == wgpu::PrimitiveTopology::TriangleList;
-
-            let pipeline = self.pipeline_for(command.material, command.mesh.topology, textured);
-
-            pass.set_pipeline(pipeline);
-            // Slot 0 is the identity matrices shared by unskinned draws; a
-            // skinned draw was uploaded to the slot matching its queue index.
-            let skin_slot = if command.joints.is_some() {
-                index + 1
-            } else {
-                0
-            };
-            pass.set_bind_group(
-                1,
-                &self.draw_bind_group,
-                &[
-                    (index as u64 * self.draw_stride) as u32,
-                    (skin_slot as u64 * SKIN_STRIDE) as u32,
-                ],
-            );
-
-            if textured {
-                if let Some(texture) = &command.texture {
-                    pass.set_bind_group(2, texture, &[]);
-                }
-            }
-
-            pass.set_vertex_buffer(0, command.mesh.vertex_buffer.slice(..));
-
-            match &command.mesh.index_buffer {
-                Some(indices) => {
-                    pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(0..command.mesh.index_count, 0, 0..1);
-                }
-                None => pass.draw(0..command.mesh.vertex_count, 0..1),
-            }
-        }
-
-        drop(pass);
+        self.prev_view_proj = view_proj;
+        self.has_prev_view_proj = true;
         self.commands.clear();
     }
 
@@ -1670,6 +1806,208 @@ impl Renderer3D {
             mesh: mesh.clone(),
         });
         mesh
+    }
+
+    fn ensure_motion_blur_state(&mut self) {
+        if self.motion_blur_state.is_some() {
+            return;
+        }
+
+        let shader = self
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("frglib motion blur shader"),
+                source: wgpu::ShaderSource::Wgsl(include_str!("shaders/motion_blur.wgsl").into()),
+            });
+
+        let layout = self
+            .device
+            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("frglib motion blur layout"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: NonZeroU64::new(
+                                size_of::<MotionBlurUniform>() as u64
+                            ),
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 2,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 3,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Depth,
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                ],
+            });
+
+        let pipeline_layout =
+            self.device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("frglib motion blur pipeline layout"),
+                    bind_group_layouts: &[Some(&layout)],
+                    immediate_size: 0,
+                });
+
+        let pipeline = self
+            .device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("frglib motion blur pipeline"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: self.format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    strip_index_format: None,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode: None,
+                    unclipped_depth: false,
+                    polygon_mode: wgpu::PolygonMode::Fill,
+                    conservative: false,
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState {
+                    count: 1,
+                    mask: !0,
+                    alpha_to_coverage_enabled: false,
+                },
+                multiview_mask: None,
+                cache: None,
+            });
+
+        let sampler = self.device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("frglib motion blur sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..wgpu::SamplerDescriptor::default()
+        });
+
+        let uniform_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("frglib motion blur uniform"),
+            size: size_of::<MotionBlurUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        self.motion_blur_state = Some(MotionBlurState {
+            pipeline,
+            layout,
+            sampler,
+            uniform_buffer,
+            bind_group: None,
+            bind_group_size: (0, 0),
+            scene_color: None,
+            scene_size: (0, 0),
+        });
+    }
+
+    fn ensure_motion_blur_targets(&mut self, size: (u32, u32), depth_view: &wgpu::TextureView) {
+        self.ensure_motion_blur_state();
+
+        let rebuild_scene = self
+            .motion_blur_state
+            .as_ref()
+            .is_none_or(|s| s.scene_size != size || s.scene_color.is_none());
+
+        if rebuild_scene {
+            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("frglib motion blur scene color"),
+                size: wgpu::Extent3d {
+                    width: size.0.max(1),
+                    height: size.1.max(1),
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            if let Some(state) = &mut self.motion_blur_state {
+                state.scene_color = Some(view);
+                state.scene_size = size;
+                state.bind_group = None;
+            }
+        }
+
+        let rebuild_bind_group = self.motion_blur_state.as_ref().is_none_or(|s| {
+            s.bind_group.is_none() || s.bind_group_size != size || s.scene_color.is_none()
+        });
+
+        if rebuild_bind_group {
+            let state = self.motion_blur_state.as_mut().unwrap();
+            let scene_view = state.scene_color.as_ref().unwrap();
+            let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("frglib motion blur bind group"),
+                layout: &state.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: state.uniform_buffer.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(scene_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&state.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(depth_view),
+                    },
+                ],
+            });
+            state.bind_group = Some(bind_group);
+            state.bind_group_size = size;
+        }
     }
 
     fn ensure_draw_capacity(&mut self, needed: u32) {
