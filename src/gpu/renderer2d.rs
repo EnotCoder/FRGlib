@@ -21,7 +21,7 @@ use crate::math::{Rect, Vec2};
 use super::error::Error;
 use super::font::{FontData, FontId, GlyphAtlas, TextAlign};
 use super::window::{Frame, Gpu};
-use super::{color_to_linear, DEPTH_FORMAT};
+use super::color_to_linear;
 
 /// A texture that lives on the GPU and can be drawn by [`Renderer2D`].
 ///
@@ -316,15 +316,7 @@ impl Renderer2D {
                 polygon_mode: wgpu::PolygonMode::Fill,
                 conservative: false,
             },
-            // Always pass the depth test and never write: the 2D layer is an
-            // overlay, whether it sits on a cleared screen or on a 3D scene.
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
+            depth_stencil: None,
             multisample: wgpu::MultisampleState {
                 count: 1,
                 mask: !0,
@@ -828,20 +820,18 @@ impl Renderer2D {
         let Frame {
             encoder,
             color,
-            depth,
             background,
             ..
         } = frame;
 
-        let (color_load, depth_load) = if self.clear {
-            (
-                wgpu::LoadOp::Clear(super::color_to_wgpu(*background)),
-                wgpu::LoadOp::Clear(1.0),
-            )
+        let color_load = if self.clear {
+            wgpu::LoadOp::Clear(super::color_to_wgpu(*background))
         } else {
-            (wgpu::LoadOp::Load, wgpu::LoadOp::Load)
+            wgpu::LoadOp::Load
         };
 
+        // Render overlay directly to the single-sample target.
+        // (3D MSAA resolves to this target before overlay; postprocess also outputs here.)
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("frglib 2d"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -853,14 +843,7 @@ impl Renderer2D {
                     store: wgpu::StoreOp::Store,
                 },
             })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &*depth,
-                depth_ops: Some(wgpu::Operations {
-                    load: depth_load,
-                    store: wgpu::StoreOp::Store,
-                }),
-                stencil_ops: None,
-            }),
+            depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
             multiview_mask: None,

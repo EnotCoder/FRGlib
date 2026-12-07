@@ -200,6 +200,7 @@ pub struct Renderer3D {
     device: wgpu::Device,
     queue: wgpu::Queue,
     format: wgpu::TextureFormat,
+    sample_count: u32,
 
     camera_buffer: wgpu::Buffer,
     camera_bind_group: wgpu::BindGroup,
@@ -253,6 +254,7 @@ pub struct Renderer3D {
 
     motion_blur: Option<MotionBlurSettings>,
     motion_blur_state: Option<MotionBlurState>,
+    depth_blit: Option<DepthBlitState>,
     prev_view_proj: Mat4,
     has_prev_view_proj: bool,
 
@@ -305,6 +307,13 @@ struct MotionBlurState {
     bind_group_size: (u32, u32),
     scene_color: Option<wgpu::TextureView>,
     scene_size: (u32, u32),
+}
+
+struct DepthBlitState {
+    pipeline_single: wgpu::RenderPipeline,
+    pipeline_msaa: wgpu::RenderPipeline,
+    layout_single: wgpu::BindGroupLayout,
+    layout_msaa: wgpu::BindGroupLayout,
 }
 
 #[repr(C)]
@@ -395,6 +404,7 @@ impl Renderer3D {
         let device = gpu.device().clone();
         let queue = gpu.queue().clone();
         let format = gpu.format();
+        let sample_count = gpu.sample_count();
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("frglib 3d shader"),
@@ -577,7 +587,7 @@ impl Renderer3D {
             });
 
         let skybox_pipeline =
-            create_skybox_pipeline(&device, &skybox_pipeline_layout, &shader, format);
+            create_skybox_pipeline(&device, &skybox_pipeline_layout, &shader, format, sample_count);
 
         let lit_triangles = create_pipeline(
             &device,
@@ -589,6 +599,7 @@ impl Renderer3D {
             true,
             "fs_lit",
             wgpu::PolygonMode::Fill,
+            sample_count,
         );
         let unlit_triangles = create_pipeline(
             &device,
@@ -600,6 +611,7 @@ impl Renderer3D {
             true,
             "fs_unlit",
             wgpu::PolygonMode::Fill,
+            sample_count,
         );
         let unlit_lines = create_pipeline(
             &device,
@@ -611,6 +623,7 @@ impl Renderer3D {
             true,
             "fs_unlit",
             wgpu::PolygonMode::Fill,
+            sample_count,
         );
         let lit_textured = create_pipeline(
             &device,
@@ -622,6 +635,7 @@ impl Renderer3D {
             true,
             "fs_lit_textured",
             wgpu::PolygonMode::Fill,
+            sample_count,
         );
         let unlit_textured = create_pipeline(
             &device,
@@ -633,6 +647,7 @@ impl Renderer3D {
             true,
             "fs_unlit_textured",
             wgpu::PolygonMode::Fill,
+            sample_count,
         );
 
         // Alpha-blended draws share the unlit shader, but skip depth writes so
@@ -647,6 +662,7 @@ impl Renderer3D {
             false,
             "fs_unlit",
             wgpu::PolygonMode::Fill,
+            sample_count,
         );
         let transparent_lines = create_pipeline(
             &device,
@@ -658,6 +674,7 @@ impl Renderer3D {
             false,
             "fs_unlit",
             wgpu::PolygonMode::Fill,
+            sample_count,
         );
         let transparent_textured = create_pipeline(
             &device,
@@ -669,6 +686,7 @@ impl Renderer3D {
             false,
             "fs_unlit_textured",
             wgpu::PolygonMode::Fill,
+            sample_count,
         );
 
         // Line-mode twins of the triangle pipelines for `set_wireframe`. They
@@ -688,6 +706,7 @@ impl Renderer3D {
                     true,
                     "fs_lit",
                     wgpu::PolygonMode::Line,
+                    sample_count,
                 ),
                 unlit: create_pipeline(
                     &device,
@@ -699,6 +718,7 @@ impl Renderer3D {
                     true,
                     "fs_unlit",
                     wgpu::PolygonMode::Line,
+                    sample_count,
                 ),
                 lit_textured: create_pipeline(
                     &device,
@@ -710,6 +730,7 @@ impl Renderer3D {
                     true,
                     "fs_lit_textured",
                     wgpu::PolygonMode::Line,
+                    sample_count,
                 ),
                 unlit_textured: create_pipeline(
                     &device,
@@ -721,6 +742,7 @@ impl Renderer3D {
                     true,
                     "fs_unlit_textured",
                     wgpu::PolygonMode::Line,
+                    sample_count,
                 ),
                 transparent: create_pipeline(
                     &device,
@@ -732,6 +754,7 @@ impl Renderer3D {
                     false,
                     "fs_unlit",
                     wgpu::PolygonMode::Line,
+                    sample_count,
                 ),
                 transparent_textured: create_pipeline(
                     &device,
@@ -743,6 +766,7 @@ impl Renderer3D {
                     false,
                     "fs_unlit_textured",
                     wgpu::PolygonMode::Line,
+                    sample_count,
                 ),
             });
 
@@ -753,6 +777,7 @@ impl Renderer3D {
             device,
             queue,
             format,
+            sample_count,
             camera_buffer,
             camera_bind_group,
             draw_layout,
@@ -800,6 +825,7 @@ impl Renderer3D {
 
             motion_blur: None,
             motion_blur_state: None,
+            depth_blit: None,
             prev_view_proj: Mat4::IDENTITY,
             has_prev_view_proj: false,
 
@@ -843,6 +869,7 @@ impl Renderer3D {
             true,
             "fs_main",
             wgpu::PolygonMode::Fill,
+            self.sample_count,
         );
 
         let textured = create_pipeline(
@@ -855,6 +882,7 @@ impl Renderer3D {
             true,
             "fs_main_textured",
             wgpu::PolygonMode::Fill,
+            self.sample_count,
         );
 
         let wireframe = self
@@ -872,6 +900,7 @@ impl Renderer3D {
                 true,
                 "fs_main",
                 wgpu::PolygonMode::Line,
+                self.sample_count,
             )
         });
         let wireframe_textured = wireframe.then(|| {
@@ -885,6 +914,7 @@ impl Renderer3D {
                 true,
                 "fs_main_textured",
                 wgpu::PolygonMode::Line,
+                self.sample_count,
             )
         });
 
@@ -1533,9 +1563,12 @@ impl Renderer3D {
         let Frame {
             encoder,
             color,
+            msaa_color,
             depth,
+            depth_sample,
             background,
             size,
+            sample_count,
             ..
         } = frame;
 
@@ -1664,7 +1697,7 @@ impl Renderer3D {
         if use_postprocess {
             self.ensure_postprocess_targets(*size);
         } else if use_motion_blur {
-            self.ensure_motion_blur_targets(*size, &*depth);
+            self.ensure_motion_blur_targets(*size, &*depth_sample);
         }
 
         // Select scene render target.
@@ -1677,11 +1710,16 @@ impl Renderer3D {
         };
 
         {
+            let (scene_view, scene_resolve) = if *sample_count > 1 {
+                (msaa_color.as_ref().expect("msaa color view missing"), Some(scene_color_view as &wgpu::TextureView))
+            } else {
+                (scene_color_view, None)
+            };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("frglib 3d"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: scene_color_view,
-                    resolve_target: None,
+                    view: scene_view,
+                    resolve_target: scene_resolve,
                     depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(super::color_to_wgpu(*background)),
@@ -1746,6 +1784,9 @@ impl Renderer3D {
         // Motion blur stage.
         let mut post_source_is_compose = false;
         if let Some(settings) = blur_settings {
+            // Resolve depth to single-sample float texture for sampling.
+            self.resolve_depth_to_sample(encoder, &*depth, &*depth_sample, *sample_count);
+
             let prev_view_proj = if self.has_prev_view_proj { self.prev_view_proj } else { view_proj };
             let uniform = MotionBlurUniform {
                 inv_view_proj: view_proj.inverse().to_cols_array_2d(),
@@ -1766,7 +1807,7 @@ impl Renderer3D {
                         wgpu::BindGroupEntry { binding: 0, resource: blur_state.uniform_buffer.as_entire_binding() },
                         wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(scene_view) },
                         wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&blur_state.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&*depth) },
+                        wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&*depth_sample) },
                     ],
                 });
                 let target = self.postprocess_state.as_ref().unwrap().compose_color.as_ref().unwrap();
@@ -1789,8 +1830,20 @@ impl Renderer3D {
                 post_source_is_compose = true;
             } else {
                 // Existing motion-blur-only path (renders to swapchain).
+                self.ensure_motion_blur_targets(*size, &*depth_sample);
                 let state = self.motion_blur_state.as_ref().unwrap();
                 self.queue.write_buffer(&state.uniform_buffer, 0, bytemuck::bytes_of(&uniform));
+                // Rebuild bind group in case depth_sample view identity changed by resize.
+                let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("frglib motion blur bind group"),
+                    layout: &state.layout,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: state.uniform_buffer.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(state.scene_color.as_ref().unwrap()) },
+                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&state.sampler) },
+                        wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&*depth_sample) },
+                    ],
+                });
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("frglib motion blur"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1805,7 +1858,7 @@ impl Renderer3D {
                     multiview_mask: None,
                 });
                 pass.set_pipeline(&state.pipeline);
-                pass.set_bind_group(0, state.bind_group.as_ref().unwrap(), &[]);
+                pass.set_bind_group(0, &bind_group, &[]);
                 pass.draw(0..3, 0..1);
             }
         }
@@ -2154,7 +2207,7 @@ impl Renderer3D {
                         binding: 3,
                         visibility: wgpu::ShaderStages::FRAGMENT,
                         ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Depth,
+                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
                             view_dimension: wgpu::TextureViewDimension::D2,
                             multisampled: false,
                         },
@@ -2619,6 +2672,114 @@ impl Renderer3D {
         }
     }
 
+    fn ensure_depth_blit_state(&mut self) {
+        if self.depth_blit.is_some() { return; }
+
+        let make = |multisampled: bool| -> (wgpu::BindGroupLayout, wgpu::RenderPipeline) {
+            let shader_src = if multisampled {
+                r#"
+@group(0) @binding(0) var depth_tex: texture_depth_multisampled_2d;
+struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
+@vertex fn vs_main(@builtin(vertex_index) i: u32) -> VsOut {
+  var p = array<vec2<f32>,3>(vec2<f32>(-1.0,-1.0), vec2<f32>(3.0,-1.0), vec2<f32>(-1.0,3.0));
+  let q=p[i]; var o:VsOut; o.pos=vec4<f32>(q,0.0,1.0); o.uv=vec2<f32>(q.x*0.5+0.5, 1.0-(q.y*0.5+0.5)); return o;
+}
+@fragment fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+  let dims = textureDimensions(depth_tex);
+  let coord = clamp(vec2<i32>(in.uv * vec2<f32>(f32(dims.x), f32(dims.y))), vec2<i32>(0), vec2<i32>(i32(dims.x)-1, i32(dims.y)-1));
+  let d = textureLoad(depth_tex, coord, 0);
+  return vec4<f32>(d, 0.0, 0.0, 1.0);
+}
+"#
+            } else {
+                r#"
+@group(0) @binding(0) var depth_tex: texture_depth_2d;
+struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
+@vertex fn vs_main(@builtin(vertex_index) i: u32) -> VsOut {
+  var p = array<vec2<f32>,3>(vec2<f32>(-1.0,-1.0), vec2<f32>(3.0,-1.0), vec2<f32>(-1.0,3.0));
+  let q=p[i]; var o:VsOut; o.pos=vec4<f32>(q,0.0,1.0); o.uv=vec2<f32>(q.x*0.5+0.5, 1.0-(q.y*0.5+0.5)); return o;
+}
+@fragment fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+  let dims = textureDimensions(depth_tex);
+  let coord = clamp(vec2<i32>(in.uv * vec2<f32>(f32(dims.x), f32(dims.y))), vec2<i32>(0), vec2<i32>(i32(dims.x)-1, i32(dims.y)-1));
+  let d = textureLoad(depth_tex, coord, 0);
+  return vec4<f32>(d, 0.0, 0.0, 1.0);
+}
+"#
+            };
+            let shader = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("frglib depth blit shader"),
+                source: wgpu::ShaderSource::Wgsl(shader_src.into()),
+            });
+            let layout = self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("frglib depth blit layout"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled,
+                    },
+                    count: None,
+                }],
+            });
+            let pl = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("frglib depth blit pipeline layout"),
+                bind_group_layouts: &[Some(&layout)],
+                immediate_size: 0,
+            });
+            let pipeline = self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("frglib depth blit pipeline"),
+                layout: Some(&pl),
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_main"), compilation_options: wgpu::PipelineCompilationOptions::default(), buffers: &[] },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::R32Float, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, ..Default::default() },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            });
+            (layout, pipeline)
+        };
+
+        let (layout_single, pipeline_single) = make(false);
+        let (layout_msaa, pipeline_msaa) = make(true);
+        self.depth_blit = Some(DepthBlitState { pipeline_single, pipeline_msaa, layout_single, layout_msaa });
+    }
+
+    fn resolve_depth_to_sample(&mut self, encoder: &mut wgpu::CommandEncoder, depth: &wgpu::TextureView, depth_sample: &wgpu::TextureView, sample_count: u32) {
+        self.ensure_depth_blit_state();
+        let state = self.depth_blit.as_ref().unwrap();
+        let (layout, pipeline) = if sample_count > 1 { (&state.layout_msaa, &state.pipeline_msaa) } else { (&state.layout_single, &state.pipeline_single) };
+        let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("frglib depth blit bind group"),
+            layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(depth) }],
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("frglib depth blit"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: depth_sample,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 }), store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &bg, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
     fn ensure_motion_blur_targets(&mut self, size: (u32, u32), depth_view: &wgpu::TextureView) {
         self.ensure_motion_blur_state();
 
@@ -2735,6 +2896,7 @@ fn create_pipeline(
     depth_write: bool,
     fragment_entry: &str,
     polygon_mode: wgpu::PolygonMode,
+    sample_count: u32,
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("frglib 3d pipeline"),
@@ -2772,7 +2934,7 @@ fn create_pipeline(
             bias: wgpu::DepthBiasState::default(),
         }),
         multisample: wgpu::MultisampleState {
-            count: 1,
+            count: sample_count,
             mask: !0,
             alpha_to_coverage_enabled: false,
         },
@@ -2786,6 +2948,7 @@ fn create_skybox_pipeline(
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     format: wgpu::TextureFormat,
+    sample_count: u32,
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("frglib skybox pipeline"),
@@ -2824,7 +2987,7 @@ fn create_skybox_pipeline(
             bias: wgpu::DepthBiasState::default(),
         }),
         multisample: wgpu::MultisampleState {
-            count: 1,
+            count: sample_count,
             mask: !0,
             alpha_to_coverage_enabled: false,
         },

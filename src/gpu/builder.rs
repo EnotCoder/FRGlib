@@ -26,6 +26,7 @@ pub struct WgpuWindowBuilder {
     height: u32,
     resizable: bool,
     background: Color,
+    sample_count: u32,
 }
 
 impl WgpuWindowBuilder {
@@ -36,6 +37,7 @@ impl WgpuWindowBuilder {
             height: 600,
             resizable: true,
             background: Color::BLACK,
+            sample_count: 1,
         }
     }
 
@@ -64,6 +66,12 @@ impl WgpuWindowBuilder {
         self
     }
 
+    /// MSAA sample count (`1` disables MSAA, `4` is a good default).
+    pub fn sample_count(mut self, sample_count: u32) -> Self {
+        self.sample_count = if sample_count <= 1 { 1 } else { 4 };
+        self
+    }
+
     /// Opens the window and initialises the GPU.
     pub fn build(self) -> Result<WgpuWindow, Error> {
         WgpuWindow::create(
@@ -72,6 +80,7 @@ impl WgpuWindowBuilder {
             self.height,
             self.resizable,
             self.background,
+            self.sample_count,
         )
     }
 }

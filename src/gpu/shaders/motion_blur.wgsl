@@ -17,7 +17,7 @@ struct BlurUniform {
 @group(0) @binding(0) var<uniform> blur: BlurUniform;
 @group(0) @binding(1) var color_tex: texture_2d<f32>;
 @group(0) @binding(2) var color_sampler: sampler;
-@group(0) @binding(3) var depth_tex: texture_depth_2d;
+@group(0) @binding(3) var depth_tex: texture_2d<f32>;
 
 struct VsOut {
     @builtin(position) position: vec4<f32>,
@@ -43,7 +43,7 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VsOut {
 fn load_depth(uv: vec2<f32>) -> f32 {
     let dims = vec2<i32>(i32(blur.screen.x), i32(blur.screen.y));
     let coord = clamp(vec2<i32>(uv * blur.screen.xy), vec2<i32>(0, 0), dims - vec2<i32>(1, 1));
-    return textureLoad(depth_tex, coord, 0);
+    return textureLoad(depth_tex, coord, 0).x;
 }
 
 @fragment

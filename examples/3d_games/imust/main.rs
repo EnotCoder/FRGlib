@@ -24,6 +24,7 @@ fn main() -> Result<(), frglib::gpu::Error> {
     let mut window = WgpuWindow::builder("imust")
         .size(1280, 720)
         .background(Color::rgb(2, 2, 4))
+        .sample_count(4)
         .build()?;
 
     let info = window.gpu().adapter_info();

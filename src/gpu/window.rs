@@ -57,8 +57,11 @@ pub struct WgpuWindow {
     surface: wgpu::Surface<'static>,
     window: SdlWindow,
     depth: wgpu::TextureView,
+    depth_sample: wgpu::TextureView,
+    msaa_color: Option<wgpu::TextureView>,
     gpu: Gpu,
     background: Color,
+    sample_count: u32,
     _sdl: Sdl,
 }
 
@@ -75,6 +78,7 @@ impl WgpuWindow {
         height: u32,
         resizable: bool,
         background: Color,
+        sample_count: u32,
     ) -> Result<Self, Error> {
         // Same reason as in `Window::create`: keep the X11 compositor in the
         // loop so the window keeps its blur, corners and shadow.
@@ -157,7 +161,10 @@ impl WgpuWindow {
         surface.configure(&device, &config);
 
         let adapter_info = adapter.get_info();
-        let depth = create_depth_view(&device, (config.width, config.height));
+        let sample_count = if sample_count <= 1 { 1 } else { 4 };
+        let depth = create_depth_view(&device, (config.width, config.height), sample_count);
+        let depth_sample = create_depth_sample_view(&device, (config.width, config.height));
+        let msaa_color = create_msaa_color_view(&device, format, (config.width, config.height), sample_count);
         let gpu = Gpu {
             instance,
             adapter,
@@ -165,14 +172,18 @@ impl WgpuWindow {
             queue,
             config,
             adapter_info,
+            sample_count,
         };
 
         Ok(Self {
             surface,
             window,
             depth,
+            depth_sample,
+            msaa_color,
             gpu,
             background,
+            sample_count,
             _sdl: sdl,
         })
     }
@@ -283,9 +294,12 @@ impl WgpuWindow {
         Ok(Some(Frame {
             encoder,
             color,
+            msaa_color: self.msaa_color.clone(),
             depth: self.depth.clone(),
+            depth_sample: self.depth_sample.clone(),
             size,
             background: self.background,
+            sample_count: self.sample_count,
             surface_texture,
         }))
     }
@@ -300,7 +314,10 @@ impl WgpuWindow {
 
         if size != self.gpu.size() {
             self.gpu.configure(&self.surface, size);
-            self.depth = create_depth_view(self.gpu.device(), size);
+            self.depth = create_depth_view(self.gpu.device(), size, self.sample_count);
+            self.depth_sample = create_depth_sample_view(self.gpu.device(), size);
+            self.msaa_color =
+                create_msaa_color_view(self.gpu.device(), self.gpu.format(), size, self.sample_count);
         }
 
         Some(size)
@@ -337,6 +354,7 @@ pub struct Gpu {
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     adapter_info: wgpu::AdapterInfo,
+    sample_count: u32,
 }
 
 impl Gpu {
@@ -380,6 +398,11 @@ impl Gpu {
         &self.config
     }
 
+    /// MSAA sample count used by this window.
+    pub fn sample_count(&self) -> u32 {
+        self.sample_count
+    }
+
     /// Reconfigures the surface for a new physical size.
     ///
     /// Called by the window; exposed crate-wide so the frame code can share it.
@@ -405,14 +428,20 @@ impl Gpu {
 pub struct Frame {
     /// The command encoder for this frame.
     pub encoder: wgpu::CommandEncoder,
-    /// The swapchain image, ready as a render target.
+    /// The resolve target (swapchain image) or single-sample target.
     pub color: wgpu::TextureView,
+    /// Multisampled color target when MSAA is enabled.
+    pub msaa_color: Option<wgpu::TextureView>,
     /// The depth buffer matching [`color`](Self::color).
     pub depth: wgpu::TextureView,
+    /// Single-sample R32Float depth copy for postprocess sampling.
+    pub depth_sample: wgpu::TextureView,
     /// Size of both attachments, in physical pixels.
     pub size: (u32, u32),
     /// Colour the built-in renderer clears to.
     pub background: Color,
+    /// MSAA sample count.
+    pub sample_count: u32,
     /// Presented by [`WgpuWindow::present`](WgpuWindow::present).
     pub(crate) surface_texture: wgpu::SurfaceTexture,
 }
@@ -424,7 +453,11 @@ impl Frame {
     }
 }
 
-fn create_depth_view(device: &wgpu::Device, size: (u32, u32)) -> wgpu::TextureView {
+fn create_depth_view(
+    device: &wgpu::Device,
+    size: (u32, u32),
+    sample_count: u32,
+) -> wgpu::TextureView {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("frglib depth"),
         size: wgpu::Extent3d {
@@ -433,7 +466,7 @@ fn create_depth_view(device: &wgpu::Device, size: (u32, u32)) -> wgpu::TextureVi
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
-        sample_count: 1,
+        sample_count,
         dimension: wgpu::TextureDimension::D2,
         format: DEPTH_FORMAT,
         // TEXTURE_BINDING lets post-process passes (e.g. motion blur) sample depth.
@@ -441,6 +474,50 @@ fn create_depth_view(device: &wgpu::Device, size: (u32, u32)) -> wgpu::TextureVi
         view_formats: &[],
     });
 
+    texture.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+fn create_msaa_color_view(
+    device: &wgpu::Device,
+    format: wgpu::TextureFormat,
+    size: (u32, u32),
+    sample_count: u32,
+) -> Option<wgpu::TextureView> {
+    if sample_count <= 1 {
+        return None;
+    }
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("frglib msaa color"),
+        size: wgpu::Extent3d {
+            width: size.0.max(1),
+            height: size.1.max(1),
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    Some(texture.create_view(&wgpu::TextureViewDescriptor::default()))
+}
+
+fn create_depth_sample_view(device: &wgpu::Device, size: (u32, u32)) -> wgpu::TextureView {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("frglib depth sample"),
+        size: wgpu::Extent3d {
+            width: size.0.max(1),
+            height: size.1.max(1),
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R32Float,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
     texture.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
