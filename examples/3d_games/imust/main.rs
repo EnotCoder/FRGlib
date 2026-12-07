@@ -11,7 +11,10 @@ mod camera;
 mod world;
 
 use frglib::gpu::glam::Vec3;
-use frglib::gpu::{Light, Renderer3D, WgpuWindow};
+use frglib::gpu::{
+    BloomSettings, Light, MotionBlurSettings, PostProcessSettings, Renderer3D, TonemapMode,
+    WgpuWindow,
+};
 use frglib::math::deg_to_rad;
 use frglib::{Color, Event, FrameClock, Keycode, MouseButton};
 
@@ -25,9 +28,24 @@ fn main() -> Result<(), frglib::gpu::Error> {
 
     let info = window.gpu().adapter_info();
     println!("{} ({:?} {})", info.name, info.backend, info.driver);
-    println!("Hold LMB and drag left/right to look. F flashlight, Esc quit. (No WASD movement)");
+    println!("Hold LMB and drag left/right to look. F flashlight, M motion blur, B bloom, Esc quit. (No WASD movement)");
 
     let mut renderer = Renderer3D::new(window.gpu());
+    renderer.set_motion_blur(Some(MotionBlurSettings {
+        strength: 0.8,
+        samples: 8,
+        max_velocity: 0.08,
+    }));
+    renderer.set_postprocess(Some(PostProcessSettings {
+        exposure: 1.15,
+        tonemap: TonemapMode::Aces,
+        bloom: Some(BloomSettings {
+            threshold: 0.75,
+            intensity: 0.45,
+            knee: 0.2,
+        }),
+    }));
+
     let mut clock = FrameClock::new(60.0);
 
     let mut flashlight_on = true;
@@ -45,6 +63,32 @@ fn main() -> Result<(), frglib::gpu::Error> {
                     Keycode::F => {
                         flashlight_on = !flashlight_on;
                         println!("Flashlight: {}", if flashlight_on { "ON" } else { "OFF" });
+                    }
+                    Keycode::M => {
+                        let next = if renderer.motion_blur().is_some() {
+                            None
+                        } else {
+                            Some(MotionBlurSettings {
+                                strength: 0.8,
+                                samples: 8,
+                                max_velocity: 0.08,
+                            })
+                        };
+                        renderer.set_motion_blur(next);
+                        println!("Motion blur: {}", if renderer.motion_blur().is_some() { "ON" } else { "OFF" });
+                    }
+                    Keycode::B => {
+                        let current = renderer.postprocess().unwrap_or_default();
+                        let next = if current.bloom.is_some() {
+                            PostProcessSettings { bloom: None, ..current }
+                        } else {
+                            PostProcessSettings {
+                                bloom: Some(BloomSettings::default()),
+                                ..current
+                            }
+                        };
+                        renderer.set_postprocess(Some(next));
+                        println!("Bloom: {}", if next.bloom.is_some() { "ON" } else { "OFF" });
                     }
                     _ => {}
                 },

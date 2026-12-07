@@ -80,6 +80,87 @@ impl MotionBlurSettings {
     }
 }
 
+/// Tonemapping mode for the final post-process pass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TonemapMode {
+    /// No tonemapping (clamp).
+    None,
+    /// Reinhard tonemapping.
+    #[default]
+    Reinhard,
+    /// ACES-like tonemapping.
+    Aces,
+}
+
+impl TonemapMode {
+    fn as_f32(self) -> f32 {
+        match self {
+            TonemapMode::None => 0.0,
+            TonemapMode::Reinhard => 1.0,
+            TonemapMode::Aces => 2.0,
+        }
+    }
+}
+
+/// Bloom settings.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BloomSettings {
+    /// Brightness threshold for bloom extraction.
+    pub threshold: f32,
+    /// Bloom intensity added to the scene.
+    pub intensity: f32,
+    /// Soft knee around threshold.
+    pub knee: f32,
+}
+
+impl Default for BloomSettings {
+    fn default() -> Self {
+        Self {
+            threshold: 1.0,
+            intensity: 0.35,
+            knee: 0.2,
+        }
+    }
+}
+
+impl BloomSettings {
+    fn sanitized(self) -> Self {
+        Self {
+            threshold: self.threshold.max(0.0),
+            intensity: self.intensity.max(0.0),
+            knee: self.knee.max(0.0),
+        }
+    }
+}
+
+/// Post-process settings (tonemap/exposure/bloom).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PostProcessSettings {
+    pub exposure: f32,
+    pub tonemap: TonemapMode,
+    pub bloom: Option<BloomSettings>,
+}
+
+impl Default for PostProcessSettings {
+    fn default() -> Self {
+        Self {
+            exposure: 1.0,
+            tonemap: TonemapMode::Reinhard,
+            bloom: None,
+        }
+    }
+}
+
+impl PostProcessSettings {
+    fn sanitized(self) -> Self {
+        Self {
+            exposure: self.exposure.max(0.0),
+            tonemap: self.tonemap,
+            bloom: self.bloom.map(BloomSettings::sanitized),
+        }
+    }
+}
+
 /// Bytes reserved for one skin in the shared joint-matrix storage buffer.
 /// Each slot has room for every joint the shader can address, so a bind group
 /// offset is simply `slot * SKIN_STRIDE`.
@@ -174,6 +255,9 @@ pub struct Renderer3D {
     motion_blur_state: Option<MotionBlurState>,
     prev_view_proj: Mat4,
     has_prev_view_proj: bool,
+
+    postprocess: Option<PostProcessSettings>,
+    postprocess_state: Option<PostProcessState>,
 }
 
 struct CustomPipeline {
@@ -230,6 +314,47 @@ struct MotionBlurUniform {
     prev_view_proj: [[f32; 4]; 4],
     params: [f32; 4],
     screen: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct PostUniform {
+    params: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct BloomExtractUniform {
+    values: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct BlurUniform2 {
+    direction: [f32; 4],
+}
+
+struct PostProcessState {
+    post_pipeline: wgpu::RenderPipeline,
+    post_layout: wgpu::BindGroupLayout,
+    post_uniform: wgpu::Buffer,
+    post_sampler: wgpu::Sampler,
+
+    extract_pipeline: wgpu::RenderPipeline,
+    extract_layout: wgpu::BindGroupLayout,
+    extract_uniform: wgpu::Buffer,
+
+    blur_pipeline: wgpu::RenderPipeline,
+    blur_layout: wgpu::BindGroupLayout,
+    blur_uniform_h: wgpu::Buffer,
+    blur_uniform_v: wgpu::Buffer,
+
+    scene_color: Option<wgpu::TextureView>,
+    compose_color: Option<wgpu::TextureView>,
+    bloom_a: Option<wgpu::TextureView>,
+    bloom_b: Option<wgpu::TextureView>,
+    size: (u32, u32),
+    bloom_size: (u32, u32),
 }
 
 #[repr(C)]
@@ -677,6 +802,9 @@ impl Renderer3D {
             motion_blur_state: None,
             prev_view_proj: Mat4::IDENTITY,
             has_prev_view_proj: false,
+
+            postprocess: None,
+            postprocess_state: None,
         }
     }
 
@@ -949,6 +1077,16 @@ impl Renderer3D {
     /// Current camera motion blur settings.
     pub fn motion_blur(&self) -> Option<MotionBlurSettings> {
         self.motion_blur
+    }
+
+    /// Enables or disables post-processing (tonemap/exposure/bloom).
+    pub fn set_postprocess(&mut self, settings: Option<PostProcessSettings>) {
+        self.postprocess = settings.map(PostProcessSettings::sanitized);
+    }
+
+    /// Current post-processing settings.
+    pub fn postprocess(&self) -> Option<PostProcessSettings> {
+        self.postprocess
     }
 
     /// Draws triangle geometry as a wireframe instead of filled surfaces.
@@ -1519,17 +1657,21 @@ impl Renderer3D {
         let order = self.draw_order();
 
         let blur_settings = self.motion_blur.filter(|s| s.strength > 0.0 && s.samples > 1);
+        let post_settings = self.postprocess;
         let use_motion_blur = blur_settings.is_some();
+        let use_postprocess = post_settings.is_some();
 
-        if use_motion_blur {
+        if use_postprocess {
+            self.ensure_postprocess_targets(*size);
+        } else if use_motion_blur {
             self.ensure_motion_blur_targets(*size, &*depth);
         }
 
-        let scene_color_view: &wgpu::TextureView = if use_motion_blur {
-            self.motion_blur_state
-                .as_ref()
-                .and_then(|s| s.scene_color.as_ref())
-                .unwrap_or(&*color)
+        // Select scene render target.
+        let scene_color_view: &wgpu::TextureView = if use_postprocess {
+            self.postprocess_state.as_ref().and_then(|s| s.scene_color.as_ref()).unwrap()
+        } else if use_motion_blur {
+            self.motion_blur_state.as_ref().and_then(|s| s.scene_color.as_ref()).unwrap_or(&*color)
         } else {
             &*color
         };
@@ -1569,16 +1711,11 @@ impl Renderer3D {
 
             for index in order {
                 let command = &self.commands[index];
-                // A texture only makes sense on triangles; lines have no sampler
-                // and their pipeline layout has no texture group.
                 let textured = command.texture.is_some()
                     && command.mesh.topology == wgpu::PrimitiveTopology::TriangleList;
-
                 let pipeline = self.pipeline_for(command.material, command.mesh.topology, textured);
 
                 pass.set_pipeline(pipeline);
-                // Slot 0 is the identity matrices shared by unskinned draws; a
-                // skinned draw was uploaded to the slot matching its queue index.
                 let skin_slot = if command.joints.is_some() { index + 1 } else { 0 };
                 pass.set_bind_group(
                     1,
@@ -1596,7 +1733,6 @@ impl Renderer3D {
                 }
 
                 pass.set_vertex_buffer(0, command.mesh.vertex_buffer.slice(..));
-
                 match &command.mesh.index_buffer {
                     Some(indices) => {
                         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -1607,13 +1743,10 @@ impl Renderer3D {
             }
         }
 
+        // Motion blur stage.
+        let mut post_source_is_compose = false;
         if let Some(settings) = blur_settings {
-            let prev_view_proj = if self.has_prev_view_proj {
-                self.prev_view_proj
-            } else {
-                view_proj
-            };
-
+            let prev_view_proj = if self.has_prev_view_proj { self.prev_view_proj } else { view_proj };
             let uniform = MotionBlurUniform {
                 inv_view_proj: view_proj.inverse().to_cols_array_2d(),
                 prev_view_proj: prev_view_proj.to_cols_array_2d(),
@@ -1621,29 +1754,193 @@ impl Renderer3D {
                 screen: [size.0 as f32, size.1 as f32, 1.0 / size.0.max(1) as f32, 1.0 / size.1.max(1) as f32],
             };
 
-            let state = self.motion_blur_state.as_ref().unwrap();
-            self.queue
-                .write_buffer(&state.uniform_buffer, 0, bytemuck::bytes_of(&uniform));
+            if use_postprocess {
+                self.ensure_motion_blur_state();
+                let scene_view = self.postprocess_state.as_ref().unwrap().scene_color.as_ref().unwrap();
+                let blur_state = self.motion_blur_state.as_ref().unwrap();
+                self.queue.write_buffer(&blur_state.uniform_buffer, 0, bytemuck::bytes_of(&uniform));
+                let blur_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("frglib motion blur bind group (post)"),
+                    layout: &blur_state.layout,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: blur_state.uniform_buffer.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(scene_view) },
+                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&blur_state.sampler) },
+                        wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&*depth) },
+                    ],
+                });
+                let target = self.postprocess_state.as_ref().unwrap().compose_color.as_ref().unwrap();
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("frglib motion blur"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: target,
+                        resolve_target: None,
+                        depth_slice: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(&blur_state.pipeline);
+                pass.set_bind_group(0, &blur_bg, &[]);
+                pass.draw(0..3, 0..1);
+                post_source_is_compose = true;
+            } else {
+                // Existing motion-blur-only path (renders to swapchain).
+                let state = self.motion_blur_state.as_ref().unwrap();
+                self.queue.write_buffer(&state.uniform_buffer, 0, bytemuck::bytes_of(&uniform));
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("frglib motion blur"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &*color,
+                        resolve_target: None,
+                        depth_slice: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(&state.pipeline);
+                pass.set_bind_group(0, state.bind_group.as_ref().unwrap(), &[]);
+                pass.draw(0..3, 0..1);
+            }
+        }
 
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("frglib motion blur"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &*color,
-                    resolve_target: None,
-                    depth_slice: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
+        // Postprocess (tonemap/bloom) stage.
+        if let Some(settings) = post_settings {
+            let (scene_view, bloom_a, bloom_b, bloom_size) = {
+                let s = self.postprocess_state.as_ref().unwrap();
+                let src = if post_source_is_compose { s.compose_color.as_ref().unwrap() } else { s.scene_color.as_ref().unwrap() };
+                (src as *const wgpu::TextureView, s.bloom_a.as_ref().unwrap() as *const wgpu::TextureView, s.bloom_b.as_ref().unwrap() as *const wgpu::TextureView, s.bloom_size)
+            };
+            // SAFETY: pointers come from stable fields in postprocess_state which is not mutated here.
+            let scene_view: &wgpu::TextureView = unsafe { &*scene_view };
+            let bloom_a: &wgpu::TextureView = unsafe { &*bloom_a };
+            let bloom_b: &wgpu::TextureView = unsafe { &*bloom_b };
+
+            let bloom_enabled = settings.bloom.is_some();
+            if let Some(bloom) = settings.bloom {
+                // Extract bright pixels into bloom_a.
+                let extract_uniform = BloomExtractUniform { values: [bloom.threshold, bloom.knee, 0.0, 0.0] };
+                let s = self.postprocess_state.as_ref().unwrap();
+                self.queue.write_buffer(&s.extract_uniform, 0, bytemuck::bytes_of(&extract_uniform));
+                let extract_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("frglib bloom extract bg"),
+                    layout: &s.extract_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: s.extract_uniform.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(scene_view) },
+                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&s.post_sampler) },
+                    ],
+                });
+                {
+                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("frglib bloom extract"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: bloom_a,
+                            resolve_target: None,
+                            depth_slice: None,
+                            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                        })],
+                        depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
+                    });
+                    pass.set_pipeline(&s.extract_pipeline);
+                    pass.set_bind_group(0, &extract_bg, &[]);
+                    pass.draw(0..3, 0..1);
+                }
+
+                // Blur ping-pong.
+                let texel = (1.0 / bloom_size.0.max(1) as f32, 1.0 / bloom_size.1.max(1) as f32);
+                let blur_h = BlurUniform2 { direction: [texel.0, 0.0, 0.0, 0.0] };
+                let blur_v = BlurUniform2 { direction: [0.0, texel.1, 0.0, 0.0] };
+                self.queue.write_buffer(&s.blur_uniform_h, 0, bytemuck::bytes_of(&blur_h));
+                self.queue.write_buffer(&s.blur_uniform_v, 0, bytemuck::bytes_of(&blur_v));
+
+                let blur_bg_h = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("frglib blur h"),
+                    layout: &s.blur_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: s.blur_uniform_h.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(bloom_a) },
+                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&s.post_sampler) },
+                    ],
+                });
+                {
+                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("frglib blur h"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: bloom_b,
+                            resolve_target: None,
+                            depth_slice: None,
+                            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                        })],
+                        depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
+                    });
+                    pass.set_pipeline(&s.blur_pipeline);
+                    pass.set_bind_group(0, &blur_bg_h, &[]);
+                    pass.draw(0..3, 0..1);
+                }
+                let blur_bg_v = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("frglib blur v"),
+                    layout: &s.blur_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: s.blur_uniform_v.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(bloom_b) },
+                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&s.post_sampler) },
+                    ],
+                });
+                {
+                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("frglib blur v"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: bloom_a,
+                            resolve_target: None,
+                            depth_slice: None,
+                            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                        })],
+                        depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
+                    });
+                    pass.set_pipeline(&s.blur_pipeline);
+                    pass.set_bind_group(0, &blur_bg_v, &[]);
+                    pass.draw(0..3, 0..1);
+                }
+            }
+
+            let bloom_intensity = settings.bloom.map(|b| b.intensity).unwrap_or(0.0);
+            let post_uniform = PostUniform {
+                params: [settings.exposure, bloom_intensity, if bloom_enabled { 1.0 } else { 0.0 }, settings.tonemap.as_f32()],
+            };
+            let s = self.postprocess_state.as_ref().unwrap();
+            self.queue.write_buffer(&s.post_uniform, 0, bytemuck::bytes_of(&post_uniform));
+            let post_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("frglib postprocess bg"),
+                layout: &s.post_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: s.post_uniform.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(scene_view) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(if bloom_enabled { bloom_a } else { scene_view }) },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&s.post_sampler) },
+                ],
             });
-            pass.set_pipeline(&state.pipeline);
-            pass.set_bind_group(0, state.bind_group.as_ref().unwrap(), &[]);
-            pass.draw(0..3, 0..1);
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("frglib postprocess"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &*color,
+                        resolve_target: None,
+                        depth_slice: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
+                });
+                pass.set_pipeline(&s.post_pipeline);
+                pass.set_bind_group(0, &post_bg, &[]);
+                pass.draw(0..3, 0..1);
+            }
         }
 
         self.prev_view_proj = view_proj;
@@ -1942,6 +2239,384 @@ impl Renderer3D {
             scene_color: None,
             scene_size: (0, 0),
         });
+    }
+
+    fn ensure_postprocess_state(&mut self) {
+        if self.postprocess_state.is_some() {
+            return;
+        }
+
+        let make_fullscreen = |label: &str, wgsl: &str| {
+            let shader = self
+                .device
+                .create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some(label),
+                    source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+                });
+            shader
+        };
+
+        let post_shader = make_fullscreen(
+            "frglib postprocess shader",
+            include_str!("shaders/postprocess.wgsl"),
+        );
+        let extract_shader = make_fullscreen(
+            "frglib bloom extract shader",
+            include_str!("shaders/bloom_extract.wgsl"),
+        );
+        let blur_shader = make_fullscreen("frglib blur shader", include_str!("shaders/blur.wgsl"));
+
+        let sampler = self.device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("frglib postprocess sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..wgpu::SamplerDescriptor::default()
+        });
+
+        let post_layout = self
+            .device
+            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("frglib postprocess layout"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: NonZeroU64::new(size_of::<PostUniform>() as u64),
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 2,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 3,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                ],
+            });
+
+        let post_pipeline = {
+            let layout = self
+                .device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("frglib postprocess pipeline layout"),
+                    bind_group_layouts: &[Some(&post_layout)],
+                    immediate_size: 0,
+                });
+            self.device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("frglib postprocess pipeline"),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState {
+                        module: &post_shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        buffers: &[],
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &post_shader,
+                        entry_point: Some("fs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: self.format,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        ..wgpu::PrimitiveState::default()
+                    },
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
+        };
+
+        let post_uniform = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("frglib postprocess uniform"),
+            size: size_of::<PostUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let extract_layout =
+            self.device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("frglib bloom extract layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: NonZeroU64::new(
+                                    size_of::<BloomExtractUniform>() as u64,
+                                ),
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                    ],
+                });
+        let extract_pipeline = {
+            let layout = self
+                .device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("frglib bloom extract pipeline layout"),
+                    bind_group_layouts: &[Some(&extract_layout)],
+                    immediate_size: 0,
+                });
+            self.device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("frglib bloom extract pipeline"),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState {
+                        module: &extract_shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        buffers: &[],
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &extract_shader,
+                        entry_point: Some("fs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: self.format,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        ..wgpu::PrimitiveState::default()
+                    },
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
+        };
+        let extract_uniform = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("frglib bloom extract uniform"),
+            size: size_of::<BloomExtractUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let blur_layout =
+            self.device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("frglib blur layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: NonZeroU64::new(size_of::<BlurUniform2>() as u64),
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                    ],
+                });
+        let blur_pipeline = {
+            let layout = self
+                .device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("frglib blur pipeline layout"),
+                    bind_group_layouts: &[Some(&blur_layout)],
+                    immediate_size: 0,
+                });
+            self.device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("frglib blur pipeline"),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState {
+                        module: &blur_shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        buffers: &[],
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &blur_shader,
+                        entry_point: Some("fs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: self.format,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        ..wgpu::PrimitiveState::default()
+                    },
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
+        };
+        let blur_uniform_h = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("frglib blur uniform h"),
+            size: size_of::<BlurUniform2>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let blur_uniform_v = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("frglib blur uniform v"),
+            size: size_of::<BlurUniform2>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        self.postprocess_state = Some(PostProcessState {
+            post_pipeline,
+            post_layout,
+            post_uniform,
+            post_sampler: sampler,
+            extract_pipeline,
+            extract_layout,
+            extract_uniform,
+            blur_pipeline,
+            blur_layout,
+            blur_uniform_h,
+            blur_uniform_v,
+            scene_color: None,
+            compose_color: None,
+            bloom_a: None,
+            bloom_b: None,
+            size: (0, 0),
+            bloom_size: (0, 0),
+        });
+    }
+
+    fn ensure_postprocess_targets(&mut self, size: (u32, u32)) {
+        self.ensure_postprocess_state();
+        let bloom_size = ((size.0 / 2).max(1), (size.1 / 2).max(1));
+
+        let recreate = {
+            let s = self.postprocess_state.as_ref().unwrap();
+            s.size != size || s.scene_color.is_none() || s.compose_color.is_none()
+        };
+        if recreate {
+            let make = |label: &str| {
+                let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d {
+                        width: size.0.max(1),
+                        height: size.1.max(1),
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: self.format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                });
+                texture.create_view(&wgpu::TextureViewDescriptor::default())
+            };
+            let scene = make("frglib scene color");
+            let compose = make("frglib compose color");
+            let s = self.postprocess_state.as_mut().unwrap();
+            s.scene_color = Some(scene);
+            s.compose_color = Some(compose);
+            s.size = size;
+        }
+
+        let recreate_bloom = {
+            let s = self.postprocess_state.as_ref().unwrap();
+            s.bloom_size != bloom_size || s.bloom_a.is_none() || s.bloom_b.is_none()
+        };
+        if recreate_bloom {
+            let make = |label: &str| {
+                let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d {
+                        width: bloom_size.0.max(1),
+                        height: bloom_size.1.max(1),
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: self.format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                });
+                texture.create_view(&wgpu::TextureViewDescriptor::default())
+            };
+            let a = make("frglib bloom a");
+            let b = make("frglib bloom b");
+            let s = self.postprocess_state.as_mut().unwrap();
+            s.bloom_a = Some(a);
+            s.bloom_b = Some(b);
+            s.bloom_size = bloom_size;
+        }
     }
 
     fn ensure_motion_blur_targets(&mut self, size: (u32, u32), depth_view: &wgpu::TextureView) {

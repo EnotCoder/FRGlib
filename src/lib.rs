@@ -67,9 +67,9 @@ pub use gpu::{
     Camera3D, FontId, Frame, GltfAnimation, GltfAnimationChannel, GltfAnimationPlayer,
     GltfAnimationProperty, GltfError, GltfImage, GltfInstance, GltfInterpolation, GltfMaterial,
     GltfModel, GltfNode, GltfPrimitive, GltfSkin, Gpu, GpuGltfModel, GpuGltfPrimitive, GpuMesh,
-    GpuTexture, Light, LightKind, Material, Mesh, MotionBlurSettings, ObjError, Renderer2D,
-    Renderer3D, Skybox, TextAlign, Vertex, WgpuWindow, WgpuWindowBuilder, MAX_JOINTS, MAX_LIGHTS,
-    SKYBOX_FACES,
+    GpuTexture, Light, LightKind, Material, Mesh, MotionBlurSettings, ObjError,
+    PostProcessSettings, BloomSettings, Renderer2D, Renderer3D, Skybox, TextAlign, TonemapMode,
+    Vertex, WgpuWindow, WgpuWindowBuilder, MAX_JOINTS, MAX_LIGHTS, SKYBOX_FACES,
 };
 // `wgpu` and `cached-textures` each have a public `Texture`. When both are on,
 // the GPU one is reachable as `frglib::gpu::Texture`; the root name belongs to

@@ -79,7 +79,9 @@ pub use gltf::{
 pub use light::{Light, LightKind, MAX_LIGHTS};
 pub use mesh::{GpuMesh, Mesh, Vertex};
 pub use obj::ObjError;
-pub use renderer::{Material, MotionBlurSettings, Renderer3D};
+pub use renderer::{
+    BloomSettings, Material, MotionBlurSettings, PostProcessSettings, Renderer3D, TonemapMode,
+};
 pub use renderer2d::{GpuTexture, Renderer2D};
 pub use shaders::ShaderPreset;
 pub use skybox::{Skybox, SKYBOX_FACES};
