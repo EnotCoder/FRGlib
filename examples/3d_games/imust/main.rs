@@ -165,7 +165,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         renderer.begin(&camera);
         renderer.clear_lights();
-        renderer.set_ambient(Color::rgb(8, 8, 10));
+        renderer.set_ambient(Color::rgb(120, 120, 120));
 
         // Статичный локальный точечный свет.
         renderer.add_light(
