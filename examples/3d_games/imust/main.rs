@@ -3,6 +3,7 @@
 //! Запуск: `cargo run --example 3d_games-imust --features wgpu`
 
 mod camera;
+mod collision;
 
 use frglib::gpu::glam::{Mat4, Vec3};
 use frglib::gpu::{
@@ -44,7 +45,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut clock = FrameClock::new(60.0);
 
     let map_scale = 10.0_f32;
-    let mut pos = Vec3::new(7.0, -0.2, 7.0);
+    let map_transform = Mat4::from_scale(Vec3::splat(map_scale));
+    let walls = collision::collect_walls(&map, map_transform);
+    let player_radius = 0.35;
+
+    let mut pos = collision::resolve_move(
+        Vec3::new(7.0, -0.2, 7.0),
+        Vec3::new(7.0, -0.2, 7.0),
+        &walls,
+        player_radius,
+    );
 
     let mut yaw: f32 = deg_to_rad(-90.0);
     let mut yaw_target: f32 = yaw;
@@ -135,7 +145,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if dash_remaining > 0.001 {
             let step = dash_remaining * (1.0 - (-10.0 * dt).exp());
             let forward = Vec3::new(yaw.cos(), 0.0, yaw.sin()).normalize_or_zero();
-            pos += forward * step;
+            let desired = pos + forward * step;
+            pos = collision::resolve_move(pos, desired, &walls, player_radius);
             dash_remaining -= step;
         } else {
             dash_remaining = 0.0;
@@ -147,7 +158,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         renderer.clear_lights();
         renderer.set_ambient(Color::rgb(255, 255, 255));
 
-        renderer.draw_gltf(&map_gpu, Mat4::from_scale(Vec3::splat(map_scale)));
+        renderer.draw_gltf(&map_gpu, map_transform);
 
         renderer.finish(&mut frame);
         window.present(frame)?;
