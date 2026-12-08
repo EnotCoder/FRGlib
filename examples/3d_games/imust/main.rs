@@ -1,21 +1,13 @@
-//! imust — карта от первого лица с фонариком.
+//! imust — карта от первого лица.
 //!
 //! Запуск: `cargo run --example 3d_games-imust --features wgpu`
-//!
-//! Управление:
-//! - WASD: ходьба
-//! - ЛКМ зажать и тянуть влево/вправо: поворот камеры по горизонтали
-//! - F: включить/выключить фонарик
-//! - M: motion blur вкл/выкл
-//! - B: bloom вкл/выкл
-//! - Esc: выйти
 
 mod camera;
 
 use frglib::gpu::glam::{Mat4, Vec3};
 use frglib::gpu::{
-    BloomSettings, GltfModel, Light, MotionBlurSettings, PostProcessSettings, Renderer3D,
-    TonemapMode, WgpuWindow,
+    BloomSettings, GltfModel, MotionBlurSettings, PostProcessSettings, Renderer3D, TonemapMode,
+    WgpuWindow,
 };
 use frglib::math::deg_to_rad;
 use frglib::{Color, Event, FrameClock, Keycode, MouseButton};
@@ -28,9 +20,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .background(Color::BLACK)
         .sample_count(4)
         .build()?;
-
-    let info = window.gpu().adapter_info();
-    println!("{} ({:?} {})", info.name, info.backend, info.driver);
 
     let mut renderer = Renderer3D::new(window.gpu());
     renderer.set_motion_blur(Some(MotionBlurSettings {
@@ -54,90 +43,78 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut clock = FrameClock::new(60.0);
 
-    let mut flashlight_on = true;
     let map_scale = 10.0_f32;
-
-    // Стартовая позиция игрока (масштаб карты учтён).
     let mut pos = Vec3::new(7.0, -0.2, 7.0);
-    let mut look = CameraLook::new(deg_to_rad(-90.0));
 
-    let mut move_forward = false;
-    let mut move_back = false;
-    let mut move_left = false;
-    let mut move_right = false;
+    let mut yaw: f32 = deg_to_rad(-90.0);
+    let mut yaw_target: f32 = yaw;
+    let mut look = CameraLook::new();
+    let mut drag_start_y: Option<f32> = None;
+    let mut dash_remaining: f32 = 0.0;
 
     loop {
         for event in window.poll()? {
             match event {
                 Event::Quit | Event::CloseRequested => return Ok(()),
-                Event::KeyDown { key, repeat, .. } => {
-                    if !repeat {
-                        match key {
-                            Keycode::Escape => return Ok(()),
-                            Keycode::F => {
-                                flashlight_on = !flashlight_on;
-                                println!("Flashlight: {}", if flashlight_on { "ON" } else { "OFF" });
-                            }
-                            Keycode::M => {
-                                let next = if renderer.motion_blur().is_some() {
-                                    None
-                                } else {
-                                    Some(MotionBlurSettings {
-                                        strength: 0.8,
-                                        samples: 8,
-                                        max_velocity: 0.08,
-                                    })
-                                };
-                                renderer.set_motion_blur(next);
-                                println!("Motion blur: {}", if renderer.motion_blur().is_some() { "ON" } else { "OFF" });
-                            }
-                            Keycode::B => {
-                                let current = renderer.postprocess().unwrap_or_default();
-                                let next = if current.bloom.is_some() {
-                                    PostProcessSettings { bloom: None, ..current }
-                                } else {
-                                    PostProcessSettings {
-                                        bloom: Some(BloomSettings::default()),
-                                        ..current
-                                    }
-                                };
-                                renderer.set_postprocess(Some(next));
-                                println!("Bloom: {}", if next.bloom.is_some() { "ON" } else { "OFF" });
-                            }
-                            _ => {}
-                        }
+                Event::KeyDown { key, repeat, .. } if !repeat => match key {
+                    Keycode::Escape => return Ok(()),
+                    Keycode::M => {
+                        let next = if renderer.motion_blur().is_some() {
+                            None
+                        } else {
+                            Some(MotionBlurSettings {
+                                strength: 0.8,
+                                samples: 8,
+                                max_velocity: 0.08,
+                            })
+                        };
+                        renderer.set_motion_blur(next);
                     }
-                    match key {
-                        Keycode::W => move_forward = true,
-                        Keycode::S => move_back = true,
-                        Keycode::A => move_left = true,
-                        Keycode::D => move_right = true,
-                        _ => {}
+                    Keycode::B => {
+                        let current = renderer.postprocess().unwrap_or_default();
+                        let next = if current.bloom.is_some() {
+                            PostProcessSettings { bloom: None, ..current }
+                        } else {
+                            PostProcessSettings {
+                                bloom: Some(BloomSettings::default()),
+                                ..current
+                            }
+                        };
+                        renderer.set_postprocess(Some(next));
                     }
-                }
-                Event::KeyUp { key, .. } => match key {
-                    Keycode::W => move_forward = false,
-                    Keycode::S => move_back = false,
-                    Keycode::A => move_left = false,
-                    Keycode::D => move_right = false,
                     _ => {}
                 },
                 Event::MouseButtonDown {
                     button: MouseButton::Left,
                     x,
+                    y,
                     ..
-                } => look.begin_drag(x),
+                } => {
+                    look.begin_drag(x, y);
+                    drag_start_y = Some(y);
+                }
                 Event::MouseButtonUp {
                     button: MouseButton::Left,
+                    y,
                     ..
-                } => look.end_drag(),
-                Event::MouseMotion { x, .. } => look.on_mouse_motion(x),
+                } => {
+                    if let Some(start_y) = drag_start_y.take() {
+                        let dy = y - start_y;
+                        // Взмах вниз = плавный рывок вперёд.
+                        if dy > 60.0 {
+                            dash_remaining += 1.8;
+                        }
+                    }
+                    look.end_drag();
+                }
+                Event::MouseMotion { x, y, .. } => {
+                    if let Some((dx, _dy)) = look.on_mouse_motion(x, y) {
+                        yaw_target += dx * look.sensitivity;
+                    }
+                }
                 Event::FocusLost => {
                     look.end_drag();
-                    move_forward = false;
-                    move_back = false;
-                    move_left = false;
-                    move_right = false;
+                    drag_start_y = None;
                 }
                 _ => {}
             }
@@ -149,34 +126,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
 
         let dt = clock.dt();
-        let speed = 2.5 * map_scale * 0.15; // нормальная скорость по увеличенной карте
-        let forward = Vec3::new(look.yaw.cos(), 0.0, look.yaw.sin()).normalize_or_zero();
-        let right = Vec3::new(-look.yaw.sin(), 0.0, look.yaw.cos()).normalize_or_zero();
-        let mut move_dir = Vec3::ZERO;
-        if move_forward { move_dir += forward; }
-        if move_back { move_dir -= forward; }
-        if move_left { move_dir -= right; }
-        if move_right { move_dir += right; }
-        if move_dir.length_squared() > 0.0 {
-            pos += move_dir.normalize() * speed * dt;
+
+        // Плавный поворот камеры.
+        let t = 1.0 - (-12.0 * dt).exp();
+        yaw += (yaw_target - yaw) * t;
+
+        // Плавный рывок вперёд (ease-out).
+        if dash_remaining > 0.001 {
+            let step = dash_remaining * (1.0 - (-10.0 * dt).exp());
+            let forward = Vec3::new(yaw.cos(), 0.0, yaw.sin()).normalize_or_zero();
+            pos += forward * step;
+            dash_remaining -= step;
+        } else {
+            dash_remaining = 0.0;
         }
 
-        let camera = look.camera(pos);
+        let camera = look.camera(pos, yaw);
 
         renderer.begin(&camera);
         renderer.clear_lights();
-
-        // Тёмный эмбиент + фонарик от камеры.
         renderer.set_ambient(Color::rgb(255, 255, 255));
-        if flashlight_on {
-            let forward = (camera.target - camera.position).normalize_or_zero();
-            renderer.add_light(
-                Light::spot(camera.position, forward, Color::rgb(255, 245, 220))
-                    .with_range(60.0)
-                    .with_intensity(10.0)
-                    .with_cone(0.35, 0.6),
-            );
-        }
 
         renderer.draw_gltf(&map_gpu, Mat4::from_scale(Vec3::splat(map_scale)));
 
