@@ -33,7 +33,7 @@ impl CameraLook {
         }
         let dx = x - self.last_x;
         // Drag left -> look left, drag right -> look right.
-        self.yaw += -dx * self.sensitivity;
+        self.yaw += dx * self.sensitivity;
         self.last_x = x;
     }
 
