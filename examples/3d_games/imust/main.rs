@@ -21,7 +21,7 @@ use frglib::{Color, Event, FrameClock, Keycode, MouseButton};
 use camera::CameraLook;
 
 fn main() -> Result<(), frglib::gpu::Error> {
-    let mut window = WgpuWindow::builder("imust")
+    let mut window = WgpuWindow::builder("Imust")
         .size(1280, 720)
         .background(Color::rgb(2, 2, 4))
         .sample_count(4)
@@ -36,6 +36,7 @@ fn main() -> Result<(), frglib::gpu::Error> {
         strength: 0.8,
         samples: 8,
         max_velocity: 0.08,
+        
     }));
     renderer.set_postprocess(Some(PostProcessSettings {
         exposure: 1.15,
@@ -120,24 +121,7 @@ fn main() -> Result<(), frglib::gpu::Error> {
         renderer.clear_lights();
 
         // Very dark ambient so the room is barely visible without flashlight.
-        renderer.set_ambient(Color::rgb(4, 4, 6));
-
-        if flashlight_on {
-            // Flashlight attached to player/camera.
-            let light_pos = pos + Vec3::new(0.0, -0.1, 0.0);
-            renderer.add_light(
-                Light::spot(light_pos, look_dir, Color::rgb(255, 244, 220))
-                    .with_range(18.0)
-                    .with_cone(deg_to_rad(12.0), deg_to_rad(28.0))
-                    .with_intensity(8.0),
-            );
-            // Small fill near player so nearby geometry isn't pure black.
-            renderer.add_light(
-                Light::point(pos, Color::rgb(120, 130, 150))
-                    .with_range(3.0)
-                    .with_intensity(0.4),
-            );
-        }
+        renderer.set_ambient(Color::rgb(200, 200, 200));
 
         world::draw_room(&mut renderer);
 
