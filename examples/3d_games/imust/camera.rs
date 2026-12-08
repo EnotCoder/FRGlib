@@ -1,6 +1,7 @@
 use frglib::gpu::glam::Vec3;
 use frglib::gpu::Camera3D;
 
+/// Простое управление взглядом: горизонтальный drag поворачивает камеру.
 pub struct CameraLook {
     dragging: bool,
     last_x: f32,
@@ -28,11 +29,12 @@ impl CameraLook {
         self.dragging = false;
     }
 
-    /// Returns (dx, dy) in screen pixels while dragging.
+    /// Возвращает смещение мыши `(dx, dy)` в пикселях во время drag.
     pub fn on_mouse_motion(&mut self, x: f32, y: f32) -> Option<(f32, f32)> {
         if !self.dragging {
             return None;
         }
+
         let dx = x - self.last_x;
         let dy = y - self.last_y;
         self.last_x = x;
@@ -41,9 +43,9 @@ impl CameraLook {
     }
 
     pub fn camera(&self, pos: Vec3, yaw: f32) -> Camera3D {
-        let look_dir = Vec3::new(yaw.cos(), 0.0, yaw.sin());
+        let direction = Vec3::new(yaw.cos(), 0.0, yaw.sin());
         Camera3D::perspective(75.0, 0.1, 100.0)
             .position(pos)
-            .target(pos + look_dir)
+            .target(pos + direction)
     }
 }

@@ -192,7 +192,7 @@ fn shade(world_position: vec3<f32>, normal_in: vec3<f32>, base: vec4<f32>) -> ve
         var to_light: vec3<f32>;
         var attenuation = 1.0;
         var spec_power = 32.0;
-        var spec_strength = 0.25;
+        var spec_strength = 0.0;
 
         if (kind < 0.5 || (kind > 2.5 && kind < 3.5)) {
             // Directional / Sun: parallel rays.
