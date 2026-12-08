@@ -12,7 +12,7 @@ mod world;
 
 use frglib::gpu::glam::Vec3;
 use frglib::gpu::{
-    BloomSettings, Light, MotionBlurSettings, PostProcessSettings, Renderer3D, TonemapMode,
+    BloomSettings, MotionBlurSettings, PostProcessSettings, Renderer3D, TonemapMode,
     WgpuWindow,
 };
 use frglib::math::deg_to_rad;
@@ -115,7 +115,6 @@ fn main() -> Result<(), frglib::gpu::Error> {
         };
 
         let camera = look.camera(pos);
-        let look_dir = (camera.target - camera.position).normalize_or_zero();
 
         renderer.begin(&camera);
         renderer.clear_lights();
